@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Layer Studio — Merge &amp; Layer-Based PDF Editor</title>
+
+  <!-- Google Fonts: Thai & Latin typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Kanit:ital,wght@0,400;0,600;0,700;1,400&family=Noto+Sans+Thai:wght@400;600;700&family=Prompt:ital,wght@0,400;0,600;0,700;1,400&family=Sarabun:ital,wght@0,400;0,600;0,700;1,400;1,700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="css/styles.css" />
+
+  <!-- Core PDF Libraries (Client-side, 100% local in browser) -->
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header / Toolbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+              <path d="M2 17l10 5 10-5"/>
+              <path d="M2 12l10 5 10-5"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">PDF Layer Studio</span>
+            <span class="brand-sub">Merge &amp; Layer Editor</span>
+          </div>
+        </div>
+
+        <div class="divider-v"></div>
+
+        <div class="topbar-group">
+          <label id="btn-import-pdf" for="input-pdf-file" class="btn btn-secondary" role="button" tabindex="0" title="เพิ่มไฟล์ PDF เพื่อ Merge หรือแก้ไข">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="12" y1="18" x2="12" y2="12"/>
+              <line x1="9" y1="15" x2="15" y2="15"/>
+            </svg>
+            <span>เพิ่ม PDF</span>
+          </label>
+
+          <button id="btn-add-blank" class="btn btn-ghost" title="เพิ่มหน้าเปล่าขนาด A4">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="4" y="2" width="16" height="20" rx="2"/>
+              <line x1="12" y1="9" x2="12" y2="15"/>
+              <line x1="9" y1="12" x2="15" y2="12"/>
+            </svg>
+            <span>หน้าเปล่า</span>
+          </button>
+
+          <button id="btn-demo-pdf" class="btn btn-ghost" title="สร้างเอกสาร PDF ตัวอย่างเพื่อทดลองใช้งาน">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+            <span>ทดลอง Demo</span>
+          </button>
+
+          <button id="btn-batch-overlay" class="btn btn-ghost" title="ใส่เลขหน้าอัตโนมัติหรือลายน้ำลงหลายหน้าพร้อมกัน" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/>
+              <line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>
+            </svg>
+            <span>เลขหน้า/ลายน้ำ</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="topbar-group">
+          <button id="btn-undo" class="btn-icon" title="Undo (Ctrl+Z)" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 7v6h6"/>
+              <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+            </svg>
+          </button>
+          <button id="btn-redo" class="btn-icon" title="Redo (Ctrl+Y)" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 7v6h-6"/>
+              <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="divider-v"></div>
+
+        <div class="zoom-controls">
+          <button id="btn-zoom-out" class="btn-icon" title="ย่อ (-)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>
+            </svg>
+          </button>
+          <button id="btn-zoom-fit" class="zoom-readout" title="คลิกเพื่อปรับให้พอดีหน้าจอ">100%</button>
+          <button id="btn-zoom-in" class="btn-icon" title="ขยาย (+)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <label id="btn-load-project" for="input-project-file" class="btn btn-ghost" role="button" tabindex="0" title="เปิดไฟล์โปรเจกต์ (.json) กลับมาแก้ไขต่อ">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span>เปิดโปรเจกต์</span>
+        </label>
+        <button id="btn-save-project" class="btn btn-ghost" title="บันทึกโปรเจกต์พร้อม Layer ทั้งหมดเป็น JSON">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+            <polyline points="17 21 17 13 7 13 7 21"/>
+            <polyline points="7 3 7 8 15 8"/>
+          </svg>
+          <span>บันทึกโปรเจกต์</span>
+        </button>
+
+        <div class="divider-v"></div>
+
+        <button id="btn-export-pdf" class="btn btn-primary" title="รวมและส่งออกเป็นไฟล์ PDF">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Export PDF</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Pane Studio Workspace -->
+    <main class="studio-main">
+      <!-- Left Sidebar: Source PDFs & Pages Organizer (Merge / Reorder / Rotate / Duplicate / Delete) -->
+      <aside class="sidebar sidebar-left">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <span class="panel-title">หน้าเอกสาร</span>
+            <span id="page-count-badge" class="badge">0 หน้า</span>
+          </div>
+          <div class="panel-actions">
+            <button id="btn-expand-pages" class="btn-icon-sm" title="ขยายมุมมองจัดเรียงทุกหน้า (Page Grid View)" disabled>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+              </svg>
+            </button>
+            <label id="btn-sidebar-add-pdf" for="input-pdf-file" class="btn-icon-sm" role="button" tabindex="0" title="เพิ่มไฟล์ PDF">+</label>
+          </div>
+        </div>
+
+        <!-- Source PDFs chips -->
+        <div id="source-files-bar" class="source-files-bar hidden"></div>
+
+        <!-- Multi-page selection bar (Ctrl / Shift click) -->
+        <div id="multi-page-bar" class="multi-page-bar hidden">
+          <div class="multi-page-info">
+            <strong id="multi-page-count">เลือก 2 หน้า</strong>
+            <small>ลากเพื่อย้ายพร้อมกัน</small>
+          </div>
+          <div class="multi-page-actions">
+            <button id="btn-multi-export" class="btn-icon-sm" title="Export เฉพาะหน้าที่เลือกเป็น PDF แยก (Split)">⤓</button>
+            <button id="btn-multi-rotate" class="btn-icon-sm" title="หมุนทุกหน้าที่เลือก 90°">↻</button>
+            <button id="btn-multi-delete" class="btn-icon-sm danger" title="ลบทุกหน้าที่เลือก">✕</button>
+            <button id="btn-multi-clear" class="btn-icon-sm" title="ยกเลิกการเลือกหลายหน้า">⎋</button>
+          </div>
+        </div>
+
+        <!-- Pages List -->
+        <div id="pages-list" class="pages-list">
+          <div class="empty-sidebar-hint">
+            <p>ยังไม่มีหน้าเอกสาร</p>
+            <small>อัปโหลดไฟล์ PDF หลายไฟล์เพื่อรวม (Merge) หรือลากวางที่นี่</small>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Vertical Resizer for Left Sidebar -->
+      <div id="left-sidebar-resizer" class="resizer-v" title="ลากเพื่อปรับความกว้างแถบหน้าเอกสาร (ดับเบิลคลิกเพื่อรีเซ็ต)"></div>
+
+      <!-- Center: Tool Strip + Canvas Viewport -->
+      <section class="editor-center">
+        <!-- Editor Tool Strip -->
+        <div class="toolstrip" role="toolbar" aria-label="เครื่องมือแก้ไขหน้าเอกสาร">
+          <button class="tool-btn active" data-tool="select" title="เลือก / ย้าย / ปรับขนาด (V)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/>
+            </svg>
+            <span>เลือก</span>
+          </button>
+
+          <button class="tool-btn" data-tool="text" title="เพิ่มข้อความ — รองรับภาษาไทย (T)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="4 7 4 4 20 4 20 7"/>
+              <line x1="9" y1="20" x2="15" y2="20"/>
+              <line x1="12" y1="4" x2="12" y2="20"/>
+            </svg>
+            <span>ข้อความ</span>
+          </button>
+
+          <button class="tool-btn" data-tool="image" title="เพิ่มรูปภาพ PNG / JPG / WebP (I)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <polyline points="21 15 16 10 5 21"/>
+            </svg>
+            <span>รูปภาพ</span>
+          </button>
+
+          <div class="divider-v"></div>
+
+          <!-- Consolidated Shapes Dropdown Menu -->
+          <div class="tool-dropdown" id="shapes-dropdown">
+            <button id="btn-shape-menu" class="tool-btn has-caret" type="button" title="รูปร่าง (R)">
+              <span id="shape-menu-icon" class="tool-icon-slot">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="5" width="18" height="14" rx="1"/>
+                </svg>
+              </span>
+              <span id="shape-menu-label">รูปร่าง</span>
+              <svg class="caret-svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div id="shapes-popover" class="tool-popover hidden" role="menu">
+              <div class="popover-title">เลือกรูปร่าง</div>
+              <div class="shape-grid">
+                <button class="shape-option" data-tool="rect" title="สี่เหลี่ยม (R)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14"/></svg>
+                  <span>สี่เหลี่ยม</span>
+                </button>
+                <button class="shape-option" data-tool="roundedRect" title="สี่เหลี่ยมมุมมน">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="4"/></svg>
+                  <span>มุมมน</span>
+                </button>
+                <button class="shape-option" data-tool="ellipse" title="วงกลม / วงรี (O)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg>
+                  <span>วงกลม</span>
+                </button>
+                <button class="shape-option" data-tool="triangle" title="สามเหลี่ยม">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 4 21 20 3 20"/></svg>
+                  <span>สามเหลี่ยม</span>
+                </button>
+                <button class="shape-option" data-tool="diamond" title="ข้าวหลามตัด (Flowchart)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 21 12 12 21 3 12"/></svg>
+                  <span>ข้าวหลามตัด</span>
+                </button>
+                <button class="shape-option" data-tool="hexagon" title="หกเหลี่ยม">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="7 4 17 4 22 12 17 20 7 20 2 12"/></svg>
+                  <span>หกเหลี่ยม</span>
+                </button>
+                <button class="shape-option" data-tool="star" title="ดาว 5 แฉก">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3"/></svg>
+                  <span>ดาว</span>
+                </button>
+                <button class="shape-option" data-tool="blockArrow" title="ลูกศรทึบ">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 9 14 9 14 5 21 12 14 19 14 15 3 15"/></svg>
+                  <span>ลูกศรทึบ</span>
+                </button>
+                <button class="shape-option" data-tool="callout" title="กล่องคำพูด">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>
+                  <span>คำพูด</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lines & Smart Connectors Dropdown Menu -->
+          <div class="tool-dropdown" id="lines-dropdown">
+            <button id="btn-line-menu" class="tool-btn has-caret" type="button" title="เส้นและลูกศรเชื่อมรูปร่าง (L / A)">
+              <span id="line-menu-icon" class="tool-icon-slot">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="5" y1="19" x2="19" y2="5"/>
+                  <polyline points="11 5 19 5 19 13"/>
+                </svg>
+              </span>
+              <span id="line-menu-label">ลูกศร</span>
+              <svg class="caret-svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div id="lines-popover" class="tool-popover hidden" role="menu">
+              <div class="popover-title">เส้นและลูกศร (ลากเชื่อมรูปร่างได้)</div>
+              <div class="line-menu-list">
+                <button class="line-option" data-tool="line" title="เส้นตรง (L)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/></svg>
+                  <span>เส้นตรง (Line)</span>
+                </button>
+                <button class="line-option" data-tool="arrow" title="ลูกศร (A)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/><polyline points="11 4 20 4 20 13"/></svg>
+                  <span>ลูกศร (Arrow)</span>
+                </button>
+                <button class="line-option" data-tool="doubleArrow" title="ลูกศรสองหัว">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/><polyline points="11 4 20 4 20 13"/><polyline points="13 20 4 20 4 11"/></svg>
+                  <span>ลูกศรสองหัว (Double Arrow)</span>
+                </button>
+                <button class="line-option" data-tool="elbowArrow" title="ลูกศรหักมุม 90° (เหมาะสำหรับ Flowchart)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 18 12 18 12 6 20 6"/><polyline points="16 2 20 6 16 10"/></svg>
+                  <span>ลูกศรหักมุม 90° (Elbow)</span>
+                </button>
+                <button class="line-option" data-tool="curvedArrow" title="ลูกศรเส้นโค้ง (Curved)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19 C 4 8, 14 6, 20 6"/><polyline points="16 2 20 6 16 10"/></svg>
+                  <span>ลูกศรโค้ง (Curved)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button class="tool-btn" data-tool="highlight" title="แถบไฮไลต์ข้อความ (H)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 11l-6 6v3h9l3-3"/>
+              <path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
+            </svg>
+            <span>ไฮไลต์</span>
+          </button>
+
+          <button class="tool-btn" data-tool="whiteout" title="ปิดทับข้อความเดิมบน PDF — ดูดสีพื้นหลังอัตโนมัติ (W)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20 20H7L3 16a2 2 0 0 1 0-2.8L13.2 3a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L11.8 20"/>
+              <line x1="8.5" y1="7.5" x2="16.5" y2="15.5"/>
+            </svg>
+            <span>ปิดทับ</span>
+          </button>
+
+          <button class="tool-btn" data-tool="draw" title="วาดเส้นอิสระ / เซ็นชื่อ (P)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 19l7-7 3 3-7 7-3-3z"/>
+              <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+              <path d="M2 2l7.586 7.586"/>
+            </svg>
+            <span>วาด / ลายเซ็น</span>
+          </button>
+
+          <!-- Quick draw controls shown when draw tool is active -->
+          <div id="draw-quick-options" class="draw-quick-options hidden">
+            <div class="divider-v"></div>
+            <label class="inline-opt" title="สีเส้นวาด">
+              <span>สี</span>
+              <input type="color" id="quick-draw-color" value="#1e293b" />
+              <button type="button" id="btn-quick-draw-eyedropper" class="btn-eyedropper" title="ดูดสีจากหน้าเอกสาร">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3-3a2.12 2.12 0 0 1 3 3l-3 3"/><path d="M12 6l6 6"/>
+                </svg>
+              </button>
+            </label>
+            <label class="inline-opt" title="ความหนาเส้น">
+              <span>หนา</span>
+              <input type="range" id="quick-draw-width" min="1" max="16" value="3" />
+              <span id="quick-draw-width-val" class="mono-sm">3px</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Scrollable Canvas Viewport -->
+        <div id="canvas-viewport" class="canvas-viewport">
+          <!-- Empty Welcome State -->
+          <div id="empty-stage" class="empty-stage">
+            <div class="drop-card" id="welcome-dropzone">
+              <div class="drop-icon">
+                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <path d="M12 18v-6"/>
+                  <path d="M9 15l3-3 3 3"/>
+                </svg>
+              </div>
+              <h2>เริ่มต้นรวมและแก้ไขไฟล์ PDF</h2>
+              <p>ลากไฟล์ PDF หลายไฟล์มาวางที่นี่ หรือเลือกไฟล์จากเครื่องของคุณ<br />ทุกขั้นตอนประมวลผลในเบราว์เซอร์ 100% ไฟล์ไม่ถูกส่งออกนอกเครื่อง</p>
+              <div class="drop-actions">
+                <label id="btn-welcome-import" for="input-pdf-file" class="btn btn-primary" role="button" tabindex="0">เลือกไฟล์ PDF</label>
+                <button id="btn-welcome-blank" class="btn btn-secondary">เริ่มจากหน้าเปล่า A4</button>
+                <button id="btn-welcome-demo" class="btn btn-ghost">โหลดเอกสาร Demo</button>
+              </div>
+              <div id="autosave-recovery-bar" class="autosave-recovery hidden">
+                <div class="autosave-recovery-text">
+                  <strong>พบงานที่บันทึกอัตโนมัติ (Auto-Save)</strong>
+                  <small id="autosave-recovery-meta"></small>
+                </div>
+                <div class="autosave-recovery-actions">
+                  <button id="btn-restore-autosave" class="btn btn-primary">กู้คืนงาน</button>
+                  <button id="btn-clear-autosave" class="btn btn-ghost">ล้าง</button>
+                </div>
+              </div>
+              <div class="shortcut-hints">
+                <span><kbd>T</kbd> ข้อความ</span>
+                <span><kbd>I</kbd> รูปภาพ</span>
+                <span><kbd>R</kbd> สี่เหลี่ยม</span>
+                <span><kbd>P</kbd> วาด/ลายเซ็น</span>
+                <span><kbd>Del</kbd> ลบ Layer</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Page Stage -->
+          <div id="page-stage-wrapper" class="page-stage-wrapper hidden">
+            <div id="page-stage" class="page-stage">
+              <!-- Base PDF Render Canvas -->
+              <canvas id="pdf-base-canvas" class="pdf-base-canvas"></canvas>
+              <!-- Interactive Layers Container -->
+              <div id="layers-container" class="layers-container"></div>
+              <!-- Anchor Ports Overlay (for connecting lines/arrows to shapes) -->
+              <div id="anchors-overlay" class="anchors-overlay hidden"></div>
+              <!-- Smart Alignment Guides SVG Overlay (Element-to-Element + Page) -->
+              <svg id="smart-guides-svg" class="smart-guides-svg hidden"></svg>
+              <!-- Marquee Box Selection Overlay -->
+              <div id="marquee-box" class="marquee-box hidden"></div>
+              <!-- Temporary Drawing Preview Overlay (for rect/ellipse/highlight/freehand drag) -->
+              <svg id="draw-preview-svg" class="draw-preview-svg hidden"></svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Status Bar -->
+        <div class="statusbar">
+          <div id="status-page-info" class="status-left">ไม่มีหน้าเอกสาร</div>
+          <div id="status-tool-hint" class="status-center">คลิก "เพิ่ม PDF" หรือ "ทดลอง Demo" เพื่อเริ่มต้น</div>
+          <div id="status-cursor-info" class="status-right mono-sm">100%</div>
+        </div>
+      </section>
+
+      <!-- Vertical Resizer for Right Sidebar -->
+      <div id="right-sidebar-resizer" class="resizer-v" title="ลากเพื่อปรับความกว้างแถบคุณสมบัติและ Layers (ดับเบิลคลิกเพื่อรีเซ็ต)"></div>
+
+      <!-- Right Sidebar: Properties Inspector (Top) & Layers Stack (Bottom) -->
+      <aside id="sidebar-right" class="sidebar sidebar-right">
+        <!-- Properties Inspector (Top) -->
+        <div id="properties-section" class="right-pane-section properties-section">
+          <div class="panel-header">
+            <span id="props-panel-title" class="panel-title">คุณสมบัติ (Properties)</span>
+          </div>
+          <div id="properties-panel" class="properties-panel">
+            <div class="empty-sidebar-hint">
+              <p>เลือก Layer เพื่อปรับแต่ง</p>
+              <small>ปรับตำแหน่ง ขนาด หมุน ฟอนต์ สี และความโปร่งใสได้ที่นี่</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- Horizontal Resizer between Properties (Top) & Layers (Bottom) -->
+        <div id="right-pane-resizer" class="resizer-h" role="separator" aria-orientation="horizontal" title="ลากขึ้น/ลงเพื่อปรับสัดส่วนแถบคุณสมบัติและ Layers (ดับเบิลคลิกเพื่อรีเซ็ต)"></div>
+
+        <!-- Layers Panel (Bottom) -->
+        <div id="layers-section" class="right-pane-section layers-section">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <span class="panel-title">Layers</span>
+              <span id="layer-count-badge" class="badge">0</span>
+            </div>
+            <div class="panel-actions">
+              <button id="btn-layer-copy" class="btn-icon-sm" title="คัดลอก Layer (Ctrl+C)" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+              </button>
+              <button id="btn-layer-paste" class="btn-icon-sm" title="วาง Layer (Ctrl+V)" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                  <rect x="8" y="2" width="8" height="4" rx="1"/>
+                </svg>
+              </button>
+              <button id="btn-layer-group" class="btn-icon-sm" title="รวมกลุ่ม Layer ที่เลือก (Ctrl+G)" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+                  <path d="M14 5h5v5M5 14v5h5"/>
+                </svg>
+              </button>
+              <button id="btn-layer-ungroup" class="btn-icon-sm" title="แยกกลุ่ม Layer (Ctrl+Shift+G)" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+                  <line x1="15" y1="5" x2="20" y2="10"/><line x1="20" y1="5" x2="15" y2="10"/>
+                </svg>
+              </button>
+              <button id="btn-layer-up" class="btn-icon-sm" title="เลื่อน Layer ขึ้น (มาด้านหน้า)" disabled>↑</button>
+              <button id="btn-layer-down" class="btn-icon-sm" title="เลื่อน Layer ลง (ไปด้านหลัง)" disabled>↓</button>
+              <button id="btn-layer-del" class="btn-icon-sm danger" title="ลบ Layer (Del)" disabled>✕</button>
+            </div>
+          </div>
+
+          <div id="layers-list" class="layers-list">
+            <div class="empty-sidebar-hint">
+              <p>ยังไม่มี Layer บนหน้านี้</p>
+              <small>ใช้แถบเครื่องมือด้านบนเพื่อเพิ่มข้อความ รูปภาพ หรือวาดลงบนหน้า</small>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Full-Screen Page Grid Organizer Modal (Expand View for Many Pages) -->
+  <div id="page-grid-modal" class="modal-backdrop page-grid-backdrop hidden" role="dialog" aria-modal="true" aria-label="จัดเรียงหน้าเอกสารทั้งหมด">
+    <div class="page-grid-shell">
+      <div class="page-grid-header">
+        <div class="page-grid-title-group">
+          <h3>จัดเรียงหน้าเอกสารทั้งหมด (Page Organizer)</h3>
+          <span id="grid-page-count-badge" class="badge">0 หน้า</span>
+          <span id="grid-selected-badge" class="badge badge-accent hidden">เลือก 0 หน้า</span>
+        </div>
+
+        <div class="page-grid-controls">
+          <label class="inline-opt" title="ปรับขนาดการ์ดหน้าเอกสาร">
+            <span>ขนาดการ์ด</span>
+            <input type="range" id="grid-card-size" min="120" max="260" value="168" />
+          </label>
+          <div class="divider-v"></div>
+          <label for="input-pdf-file" class="btn btn-secondary" role="button" tabindex="0">+ เพิ่ม PDF</label>
+          <button type="button" id="btn-grid-add-blank" class="btn btn-ghost">+ หน้าเปล่า</button>
+          <button type="button" id="btn-grid-select-all" class="btn btn-ghost" title="เลือกทุกหน้า">เลือกทั้งหมด</button>
+          <div class="divider-v"></div>
+          <button type="button" id="btn-grid-rotate" class="btn-icon" title="หมุนหน้าที่เลือก 90°" disabled>↻</button>
+          <button type="button" id="btn-grid-dup" class="btn-icon" title="คัดลอกหน้าที่เลือก" disabled>⧉</button>
+          <button type="button" id="btn-grid-export-sel" class="btn btn-secondary" title="Export เฉพาะหน้าที่เลือกเป็น PDF" disabled>Export ที่เลือก</button>
+          <button type="button" id="btn-grid-delete" class="btn-icon danger-icon" title="ลบหน้าที่เลือก" disabled>✕</button>
+          <div class="divider-v"></div>
+          <button type="button" id="btn-close-page-grid" class="btn btn-primary">กลับไปแก้ไข</button>
+        </div>
+      </div>
+
+      <div id="grid-sources-bar" class="source-files-bar hidden"></div>
+
+      <div id="page-grid-body" class="page-grid-body"></div>
+
+      <div class="page-grid-footer">
+        <span>คลิกเพื่อเลือก • <kbd>Ctrl</kbd>+คลิก เลือกหลายหน้า • <kbd>Shift</kbd>+คลิก เลือกเป็นช่วง • ลากเพื่อสลับลำดับหน้า (ย้ายได้ทั้งกลุ่ม) • ดับเบิลคลิกเพื่อเปิดแก้ไขหน้านั้น</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Modal -->
+  <div id="export-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="export-modal-title">ส่งออกไฟล์ PDF (Export Merged PDF)</h3>
+        <button id="btn-close-export-modal" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label for="export-filename">ชื่อไฟล์ปลายทาง</label>
+          <input type="text" id="export-filename" value="merged-document.pdf" />
+        </div>
+
+        <div class="form-field">
+          <label>ขอบเขตหน้าเอกสาร</label>
+          <div class="seg-group">
+            <button type="button" id="btn-export-scope-all" class="seg-btn active" data-export-scope="all">ทุกหน้า</button>
+            <button type="button" id="btn-export-scope-selected" class="seg-btn" data-export-scope="selected">เฉพาะหน้าที่เลือก</button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label>คุณภาพการเรนเดอร์ Layer (ข้อความ / วาด / รูปทรง)</label>
+          <div class="radio-cards">
+            <label class="radio-card">
+              <input type="radio" name="export-dpi" value="3" checked />
+              <div>
+                <strong>คมชัดสูง 3x / 216+ DPI (แนะนำ)</strong>
+                <small>รองรับสระ/วรรณยุกต์ภาษาไทย ฟอนต์ สี และเอฟเฟกต์ตรงตามหน้าจอ 100% โดยหน้า PDF ต้นฉบับยังคงเป็น Vector คมชัด</small>
+              </div>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="export-dpi" value="2" />
+              <div>
+                <strong>สมดุล 2x (ขนาดไฟล์เล็กกว่า)</strong>
+                <small>เหมาะสำหรับเอกสารจำนวนหลายสิบหน้า</small>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div id="export-summary" class="export-summary"></div>
+        <div id="export-progress-wrap" class="export-progress-wrap hidden">
+          <div class="progress-bar"><div id="export-progress-fill" class="progress-fill"></div></div>
+          <span id="export-progress-text" class="progress-text">กำลังประมวลผล...</span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-export" class="btn btn-ghost">ยกเลิก</button>
+        <button id="btn-confirm-export" class="btn btn-primary">ดาวน์โหลด PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drag & Drop Global Overlay -->
+  <div id="global-drop-overlay" class="global-drop-overlay hidden">
+    <div class="global-drop-box">
+      <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <h3>วางไฟล์ PDF เพื่อ Merge หรือวางรูปภาพเพื่อเพิ่มเป็น Layer</h3>
+      <p>รองรับ .pdf, .png, .jpg, .webp และไฟล์โปรเจกต์ .json</p>
+    </div>
+  </div>
+
+  <!-- Batch Overlay Modal: Auto Page Numbers & Watermark -->
+  <div id="batch-overlay-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>เลขหน้าอัตโนมัติ &amp; ลายน้ำทั้งเอกสาร</h3>
+        <button id="btn-close-batch-modal" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="seg-group" id="batch-tabs">
+          <button type="button" class="seg-btn active" data-batch-tab="pagenum">เลขหน้าอัตโนมัติ</button>
+          <button type="button" class="seg-btn" data-batch-tab="watermark">ลายน้ำ / Header-Footer</button>
+        </div>
+
+        <div class="prop-grid-2">
+          <div class="form-field">
+            <label for="batch-scope">ใช้กับหน้า</label>
+            <select id="batch-scope" class="prop-select">
+              <option value="all">ทุกหน้าในเอกสาร</option>
+              <option value="selected">เฉพาะหน้าที่เลือกอยู่</option>
+              <option value="custom">ระบุช่วงหน้าเอง (เช่น 2-41)</option>
+            </select>
+          </div>
+          <div class="form-field" id="batch-range-wrap" style="opacity:0.45">
+            <label for="batch-range">ช่วงหน้า (เช่น 1,3-10)</label>
+            <input type="text" id="batch-range" placeholder="1-10" disabled />
+          </div>
+        </div>
+
+        <!-- Tab 1: Page Numbers -->
+        <div id="batch-pane-pagenum" class="batch-pane">
+          <div class="prop-grid-2">
+            <div class="form-field">
+              <label for="pn-format">รูปแบบเลขหน้า</label>
+              <select id="pn-format" class="prop-select">
+                <option value="{n}">1, 2, 3</option>
+                <option value="{n} / {total}" selected>1 / N</option>
+                <option value="หน้า {n} / {total}">หน้า 1 / N</option>
+                <option value="- {n} -">- 1 -</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="pn-start">เริ่มนับจากเลข</label>
+              <input type="number" id="pn-start" class="prop-input" value="1" min="1" />
+            </div>
+          </div>
+          <div class="prop-grid-2">
+            <div class="form-field">
+              <label for="pn-position">ตำแหน่งบนหน้า</label>
+              <select id="pn-position" class="prop-select">
+                <option value="bottom-right" selected>ล่างขวา</option>
+                <option value="bottom-center">ล่างกลาง</option>
+                <option value="bottom-left">ล่างซ้าย</option>
+                <option value="top-right">บนขวา</option>
+                <option value="top-center">บนกลาง</option>
+                <option value="top-left">บนซ้าย</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>ขนาด &amp; สีตัวอักษร</label>
+              <div class="prop-row">
+                <input type="number" id="pn-size" class="prop-input" value="12" min="8" max="48" style="width:70px" />
+                <input type="color" id="pn-color" value="#475569" style="width:36px;height:28px;border:none;background:transparent;cursor:pointer" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Watermark -->
+        <div id="batch-pane-watermark" class="batch-pane hidden">
+          <div class="form-field">
+            <label for="wm-text">ข้อความลายน้ำ</label>
+            <input type="text" id="wm-text" value="CONFIDENTIAL" placeholder="เช่น DRAFT, CONFIDENTIAL, ชื่อหน่วยงาน" />
+          </div>
+          <div class="prop-grid-2">
+            <div class="form-field">
+              <label for="wm-size">ขนาดตัวอักษร (pt)</label>
+              <input type="number" id="wm-size" class="prop-input" value="56" min="12" max="160" />
+            </div>
+            <div class="form-field">
+              <label for="wm-angle">มุมเอียง (°)</label>
+              <input type="number" id="wm-angle" class="prop-input" value="-35" min="-180" max="180" />
+            </div>
+          </div>
+          <div class="prop-grid-2">
+            <div class="form-field">
+              <label for="wm-color">สีลายน้ำ</label>
+              <input type="color" id="wm-color" value="#64748b" style="width:42px;height:30px;border:none;background:transparent;cursor:pointer" />
+            </div>
+            <div class="form-field">
+              <label>ความโปร่งใส: <span id="wm-opacity-val">20%</span></label>
+              <input type="range" id="wm-opacity" min="5" max="100" value="20" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-batch" class="btn btn-ghost">ยกเลิก</button>
+        <button id="btn-apply-batch" class="btn btn-primary">เพิ่มลงหน้าเอกสาร</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remove Background Modal (Client-Side Image Background Remover) -->
+  <div id="removebg-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>ลบพื้นหลังรูปภาพ (Remove Background)</h3>
+        <button id="btn-close-removebg" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="checkerboard-stage">
+          <canvas id="removebg-preview-canvas" title="คลิกบนรูปเพื่อเลือกสีพื้นหลังที่ต้องการลบ"></canvas>
+        </div>
+        <small class="hint-center">คลิกบนจุดสีพื้นหลังในรูปด้านบนเพื่อเปลี่ยนสีที่ต้องการลบได้ทันที</small>
+        <div class="prop-grid-2">
+          <div class="form-field">
+            <label for="removebg-mode">โหมดการลบพื้นหลัง</label>
+            <select id="removebg-mode" class="prop-select">
+              <option value="flood" selected>Smart Edge Flood-Fill (ลบจากขอบ — คงสีขาวด้านในวัตถุ)</option>
+              <option value="global">Global Color Key (ลบสีนี้ทั้งภาพ รวมช่องว่างในตัวอักษร)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="removebg-color">สีพื้นหลังเป้าหมาย</label>
+            <div class="prop-color-wrap">
+              <input type="color" id="removebg-color" value="#ffffff" />
+              <span class="mono-sm">คลิกที่รูปเพื่อดูดสี</span>
+            </div>
+          </div>
+        </div>
+        <div class="prop-grid-2">
+          <div class="form-field">
+            <label>ความไวในการลบ (Tolerance): <span id="removebg-tolerance-val">30%</span></label>
+            <input type="range" id="removebg-tolerance" min="0" max="90" value="30" />
+          </div>
+          <div class="form-field">
+            <label>ความนุ่มของขอบ (Edge Feather): <span id="removebg-feather-val">15%</span></label>
+            <input type="range" id="removebg-feather" min="0" max="60" value="15" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-reset-removebg-orig" class="btn btn-ghost hidden" style="margin-right:auto">คืนค่ารูปต้นฉบับ</button>
+        <button id="btn-cancel-removebg" class="btn btn-ghost">ยกเลิก</button>
+        <button id="btn-apply-removebg" class="btn btn-primary">ใช้รูปที่ลบพื้นหลังแล้ว</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Image Crop Modal -->
+  <div id="crop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>ครอปรูปภาพ (Crop Image)</h3>
+        <button id="btn-close-crop" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="seg-group">
+          <button type="button" class="seg-btn active" data-crop-ratio="0">อิสระ</button>
+          <button type="button" class="seg-btn" data-crop-ratio="1">1 : 1</button>
+          <button type="button" class="seg-btn" data-crop-ratio="1.7777">16 : 9</button>
+          <button type="button" class="seg-btn" data-crop-ratio="1.3333">4 : 3</button>
+        </div>
+        <div id="crop-stage" class="crop-stage">
+          <div class="crop-img-wrap">
+            <img id="crop-source-img" alt="Crop source" draggable="false" />
+            <div id="crop-box" class="crop-box">
+              <div class="crop-handle crop-nw" data-crop-handle="nw"></div>
+              <div class="crop-handle crop-ne" data-crop-handle="ne"></div>
+              <div class="crop-handle crop-se" data-crop-handle="se"></div>
+              <div class="crop-handle crop-sw" data-crop-handle="sw"></div>
+            </div>
+          </div>
+        </div>
+        <small id="crop-info-text" class="hint-center">ลากกรอบหรือมุมเพื่อเลือกพื้นที่ครอป</small>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-crop" class="btn btn-ghost">ยกเลิก</button>
+        <button id="btn-apply-crop" class="btn btn-primary">ครอปรูปภาพ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right-Click Context Menu -->
+  <div id="stage-context-menu" class="context-menu hidden" role="menu">
+    <button type="button" data-ctx="copy"><span>คัดลอก (Copy)</span><kbd>Ctrl+C</kbd></button>
+    <button type="button" data-ctx="cut"><span>ตัด (Cut)</span><kbd>Ctrl+X</kbd></button>
+    <button type="button" data-ctx="paste"><span>วาง (Paste)</span><kbd>Ctrl+V</kbd></button>
+    <button type="button" data-ctx="duplicate"><span>ทำซ้ำ (Duplicate)</span><kbd>Ctrl+D</kbd></button>
+    <div class="ctx-divider"></div>
+    <button type="button" data-ctx="front"><span>นำมาหน้าสุด</span></button>
+    <button type="button" data-ctx="up"><span>เลื่อนขึ้น 1 ชั้น</span></button>
+    <button type="button" data-ctx="down"><span>เลื่อนลง 1 ชั้น</span></button>
+    <button type="button" data-ctx="back"><span>ส่งไปหลังสุด</span></button>
+    <div class="ctx-divider"></div>
+    <button type="button" data-ctx="group"><span>รวมกลุ่ม (Group)</span><kbd>Ctrl+G</kbd></button>
+    <button type="button" data-ctx="ungroup"><span>แยกกลุ่ม (Ungroup)</span></button>
+    <button type="button" data-ctx="lock"><span>ล็อก / ปลดล็อก</span></button>
+    <div class="ctx-divider"></div>
+    <button type="button" class="danger" data-ctx="delete"><span>ลบ Layer</span><kbd>Del</kbd></button>
+  </div>
+
+  <!-- Eyedropper Magnifying Loupe (follows cursor during color picking) -->
+  <div id="eyedropper-loupe" class="eyedropper-loupe hidden" aria-hidden="true">
+    <canvas id="eyedropper-loupe-canvas" width="96" height="96"></canvas>
+    <div class="eyedropper-loupe-footer">
+      <span id="eyedropper-swatch" class="eyedropper-swatch"></span>
+      <span id="eyedropper-hex" class="mono-sm">#000000</span>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Visually-hidden File Inputs (not display:none so native picker & programmatic click always work) -->
+  <input type="file" id="input-pdf-file" accept=".pdf,application/pdf" multiple class="sr-only-input" />
+  <input type="file" id="input-image-file" accept="image/png,image/jpeg,image/webp,image/gif" class="sr-only-input" />
+  <input type="file" id="input-replace-image" accept="image/png,image/jpeg,image/webp,image/gif" class="sr-only-input" />
+  <input type="file" id="input-project-file" accept=".json,application/json" class="sr-only-input" />
+
+  <!-- App Modules -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
