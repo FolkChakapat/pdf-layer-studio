@@ -1,5 +1,23 @@
 # Project Log
 
+## 2026-12-28 — iPhone/iPad Native File Export (Save to Files) & JSON Project Shortcut
+
+- **Fixed iOS Safari / PWA Standalone File Saving (`js/projectIO.js`, `js/app.js`, `index.html`, `css/styles.css`):**
+  - Replaced short 1.5 s Blob URL revocation with 60 s lifetime and added Web Share API (`navigator.share({ files })`) support (`shareBlobFile`, `canShareFile`, `isAppleTouchDevice`) so iPhone/iPad users can save PDFs and `.pdflayer.json` projects directly to the iOS Files app or AirDrop.
+  - Added `#export-ready-box` inside `#export-modal` for iOS/iPadOS after async PDF builds finish, providing a fresh 1-tap `บันทึกลงเครื่อง / แชร์` button (preserving iOS user activation) plus a direct `<a target="_blank" download>` fallback.
+  - Added a quick `บันทึกโปรเจกต์ (.json)` button directly inside the Export Modal footer (`#btn-export-save-json`) alongside the Topbar and More Actions sheet buttons, and widened `#input-project-file` `accept` to `.json,.pdflayer.json,application/json,text/plain` so `.pdflayer.json` is never greyed out in iOS Files.
+
+## 2026-12-28 — Zero-Flicker Double-Buffered Zoom & 2-Finger Pinch Gesture Cancellation
+
+- **Eliminated Zoom Flicker (`js/pdfEngine.js`, `js/renderer.js`, `js/interactions.js`):**
+  - Refactored `renderBasePageToCanvas()` to render PDF.js onto an offscreen `<canvas>` and atomically swap pixels into `#pdf-base-canvas` only when the latest render sequence finishes, preventing blank-white flashes during zoom.
+  - Added 130 ms debounce in `renderStage()` for zoom-only re-renders while immediately scaling CSS display dimensions smoothly.
+  - Upgraded 2-finger pinch-to-zoom on `#canvas-viewport` to GPU-composited `transform: translate3d(...) scale(...)` during active pinching, committing `setZoom()` + exact focal-point scroll anchoring once on `touchend`.
+- **Eliminated Stray Pen/Highlighter Strokes During 2-Finger Pinch (`js/interactions.js`):**
+  - Added an active-gesture abort registry (`registerActiveGestureCancel` / `abortActiveStageGesture`) triggered immediately on `touches.length >= 2` or secondary `pointerdown` (`!e.isPrimary`), aborting in-progress pen, highlighter, eraser, shape, and connector gestures before committing.
+  - Added 45 ms / 4 px touch preview grace delay in `handleFreehandDrawGesture()` and 65 ms / 5 px grace delay in `handleEraserGesture()`.
+- Updated `wiki/responsive-pwa.md` and verified zero-flicker rapid zoom & single-pointer drawing at `http://127.0.0.1:8080` (0 console errors).
+
 ## 2026-12-28 — Update GitHub Pages URL & Remote Origin (`chakapat-cho`)
 
 - Updated GitHub Pages mirror URL from `folkchakapat.github.io` to `https://chakapat-cho.github.io/pdf-layer-studio/` in `README.md` and `wiki/ci-cd-deployment.md` following the GitHub username rename.

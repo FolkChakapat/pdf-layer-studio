@@ -39,7 +39,14 @@ import {
   notify,
 } from './state.js';
 import { importPdfFiles, createDemoPdfFile, exportMergedPdf } from './pdfEngine.js';
-import { saveProjectToFile, loadProjectFromFile, downloadBlob } from './projectIO.js';
+import {
+  createProjectJsonBlob,
+  loadProjectFromFile,
+  downloadBlob,
+  shareBlobFile,
+  canShareFile,
+  isAppleTouchDevice,
+} from './projectIO.js';
 import { renderAll, renderPageGridModal } from './renderer.js';
 import {
   initCanvasInteractions,
@@ -241,6 +248,78 @@ async function handleLoadDemo() {
 /* ==================== Export Modal (All Pages, Selected Split, or Custom Range) ==================== */
 
 let exportScope = 'all';
+let pendingExportBlob = null;
+let pendingExportFilename = '';
+let pendingExportUrl = null;
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function clearPendingExportFile() {
+  if (pendingExportUrl) {
+    URL.revokeObjectURL(pendingExportUrl);
+    pendingExportUrl = null;
+  }
+  pendingExportBlob = null;
+  pendingExportFilename = '';
+  document.getElementById('export-ready-box')?.classList.add('hidden');
+}
+
+function showExportReadyBox(blob, filename) {
+  clearPendingExportFile();
+  pendingExportBlob = blob;
+  pendingExportFilename = filename;
+  pendingExportUrl = URL.createObjectURL(blob);
+
+  const box = document.getElementById('export-ready-box');
+  const titleEl = document.getElementById('export-ready-title');
+  const metaEl = document.getElementById('export-ready-meta');
+  const btnShare = document.getElementById('btn-export-native-share');
+  const linkDirect = document.getElementById('link-export-direct-download');
+  if (!box) return;
+
+  if (titleEl) titleEl.textContent = `ไฟล์พร้อมบันทึก: ${filename}`;
+  if (metaEl) {
+    metaEl.textContent = `ขนาด ${formatFileSize(blob.size)} • แตะ "บันทึกลงเครื่อง / แชร์" แล้วเลือก "บันทึกลงแอปไฟล์ (Save to Files)"`;
+  }
+
+  const probeFile = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+  const supportsShare = canShareFile(probeFile);
+  if (btnShare) btnShare.classList.toggle('hidden', !supportsShare);
+  if (linkDirect) {
+    linkDirect.href = pendingExportUrl;
+    linkDirect.download = filename;
+  }
+  box.classList.remove('hidden');
+}
+
+async function handleSaveProjectJson() {
+  if (state.pages.length === 0) return;
+  const stamp = new Date().toISOString().slice(0, 10);
+  const filename = `pdf-layer-project-${stamp}.pdflayer.json`;
+  const blob = createProjectJsonBlob();
+
+  if (isAppleTouchDevice()) {
+    const res = await shareBlobFile(blob, filename);
+    if (res.shared) {
+      showToast('บันทึก/แชร์ไฟล์โปรเจกต์ JSON เรียบร้อยแล้ว', 'success');
+      return;
+    }
+    if (res.reason === 'cancelled') return;
+    // Fallback on iOS if share sheet could not open directly: show ready-to-save box in modal
+    const modal = document.getElementById('export-modal');
+    modal?.classList.remove('hidden');
+    showExportReadyBox(blob, filename);
+    showToast('แตะปุ่มด้านล่างเพื่อบันทึกไฟล์โปรเจกต์ (.json) ลงเครื่อง');
+    return;
+  }
+
+  await downloadBlob(blob, filename);
+  showToast('บันทึกไฟล์โปรเจกต์ JSON เรียบร้อยแล้ว', 'success');
+}
 
 function parseCustomExportRange(rangeStr, totalPages) {
   const raw = String(rangeStr || '').trim();
@@ -397,11 +476,13 @@ function openExportModal(initialScope = 'all') {
     customInput.placeholder = `เช่น 1,2,3 หรือ 1-${Math.min(5, state.pages.length)}`;
   }
   progressWrap.classList.add('hidden');
+  clearPendingExportFile();
   updateExportModalSummary();
   modal.classList.remove('hidden');
 }
 
 function closeExportModal() {
+  clearPendingExportFile();
   document.getElementById('export-modal').classList.add('hidden');
 }
 
@@ -425,6 +506,7 @@ async function runExportPdf() {
   const pageIds = exportScope === 'all' ? null : resolved.pages.map((p) => p.id);
 
   btnConfirm.disabled = true;
+  clearPendingExportFile();
   progressWrap.classList.remove('hidden');
   progressFill.style.width = '5%';
   progressText.textContent = 'กำลังเตรียมเอกสาร...';
@@ -440,9 +522,16 @@ async function runExportPdf() {
     });
 
     const blob = new Blob([outBytes], { type: 'application/pdf' });
-    downloadBlob(blob, filename);
-    showToast(`ส่งออกไฟล์ "${filename}" สำเร็จ!`, 'success');
-    setTimeout(closeExportModal, 450);
+    if (isAppleTouchDevice()) {
+      // On iOS Safari / iOS PWA Standalone, show 1-tap Share/Save box so user gesture is fresh for Save to Files
+      showExportReadyBox(blob, filename);
+      btnConfirm.disabled = false;
+      showToast(`สร้าง "${filename}" เสร็จแล้ว — แตะ "บันทึกลงเครื่อง / แชร์" ได้เลยครับ`, 'success');
+    } else {
+      await downloadBlob(blob, filename);
+      showToast(`ส่งออกไฟล์ "${filename}" สำเร็จ!`, 'success');
+      setTimeout(closeExportModal, 450);
+    }
   } catch (err) {
     console.error(err);
     showToast(`ส่งออก PDF ไม่สำเร็จ: ${err.message || err}`, 'error');
@@ -684,11 +773,16 @@ function initBindings() {
   );
 
   // Save / Load Project JSON
-  document.getElementById('btn-save-project').addEventListener('click', () => {
-    if (state.pages.length === 0) return;
-    const stamp = new Date().toISOString().slice(0, 10);
-    saveProjectToFile(`pdf-layer-project-${stamp}.pdflayer.json`);
-    showToast('บันทึกไฟล์โปรเจกต์ JSON เรียบร้อยแล้ว', 'success');
+  document.getElementById('btn-save-project').addEventListener('click', handleSaveProjectJson);
+  document.getElementById('btn-export-save-json')?.addEventListener('click', handleSaveProjectJson);
+  document.getElementById('btn-export-native-share')?.addEventListener('click', async () => {
+    if (!pendingExportBlob || !pendingExportFilename) return;
+    const res = await shareBlobFile(pendingExportBlob, pendingExportFilename);
+    if (res.shared) {
+      showToast(`บันทึก/แชร์ "${pendingExportFilename}" เรียบร้อยแล้ว!`, 'success');
+    } else if (res.reason !== 'cancelled') {
+      document.getElementById('link-export-direct-download')?.click();
+    }
   });
 
   inputProject.addEventListener('change', async () => {
@@ -1827,7 +1921,7 @@ function initAdaptiveLayout() {
   });
   document.getElementById('btn-more-save-project')?.addEventListener('click', () => {
     closeAllPanels();
-    document.getElementById('btn-save-project')?.click();
+    handleSaveProjectJson();
   });
   document.getElementById('btn-more-zoom-in')?.addEventListener('click', () => setZoom(state.zoom + 0.15));
   document.getElementById('btn-more-zoom-out')?.addEventListener('click', () => setZoom(state.zoom - 0.15));

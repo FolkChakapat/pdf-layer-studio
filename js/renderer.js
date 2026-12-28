@@ -53,7 +53,9 @@ import { openRemoveBgModal, openCropImageModal } from './imageTools.js';
 const EYEDROPPER_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3-3a2.12 2.12 0 0 1 3 3l-3 3"/><path d="M12 6l6 6"/></svg>`;
 
 let lastBaseRenderKey = '';
+let lastBaseContentKey = '';
 let baseRenderSeq = 0;
+let baseZoomRenderTimer = null;
 let lastPropsSignature = '';
 
 const FONT_OPTIONS = [
@@ -900,6 +902,8 @@ export function renderStage() {
     emptyStage.classList.remove('hidden');
     stageWrapper.classList.add('hidden');
     lastBaseRenderKey = '';
+    lastBaseContentKey = '';
+    clearTimeout(baseZoomRenderTimer);
     return;
   }
 
@@ -913,17 +917,32 @@ export function renderStage() {
 
   stage.style.width = `${stageW}px`;
   stage.style.height = `${stageH}px`;
+  baseCanvas.style.width = `${stageW}px`;
+  baseCanvas.style.height = `${stageH}px`;
   const hlPenClass = state.activeTool === 'highlight' && state.highlightSettings.mode === 'pen' ? ' highlight-pen-mode' : '';
   stage.className = `page-stage tool-${state.activeTool}${hlPenClass}`;
 
-  // Render Base PDF Canvas only when key changes
-  const baseKey = `${page.id}:${page.sourceId || 'blank'}:${page.sourcePageIndex}:${page.rotation}:${page.baseVisible}:${zoom}`;
+  // Render Base PDF Canvas only when key changes; debounce high-res re-render on rapid zoom changes
+  const contentKey = `${page.id}:${page.sourceId || 'blank'}:${page.sourcePageIndex}:${page.rotation}:${page.baseVisible}`;
+  const baseKey = `${contentKey}:${zoom}`;
   if (baseKey !== lastBaseRenderKey) {
+    const isZoomOnlyChange = contentKey === lastBaseContentKey && baseCanvas.width > 0 && baseCanvas.height > 0;
+    lastBaseContentKey = contentKey;
     lastBaseRenderKey = baseKey;
-    const seq = ++baseRenderSeq;
-    renderBasePageToCanvas(page, baseCanvas, zoom).catch((err) => {
-      if (seq === baseRenderSeq) console.error('Base render error:', err);
-    });
+    clearTimeout(baseZoomRenderTimer);
+
+    const runBaseRender = () => {
+      const seq = ++baseRenderSeq;
+      renderBasePageToCanvas(page, baseCanvas, zoom).catch((err) => {
+        if (seq === baseRenderSeq) console.error('Base render error:', err);
+      });
+    };
+
+    if (isZoomOnlyChange) {
+      baseZoomRenderTimer = setTimeout(runBaseRender, 130);
+    } else {
+      runBaseRender();
+    }
   }
 
   // Skip rebuilding if user is actively typing inline inside a text or shape layer on stage

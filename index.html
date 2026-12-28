@@ -898,10 +898,25 @@
           <div class="progress-bar"><div id="export-progress-fill" class="progress-fill"></div></div>
           <span id="export-progress-text" class="progress-text">กำลังประมวลผล...</span>
         </div>
+
+        <!-- Ready-to-Save box (ensures 1-tap iOS Share Sheet / Save to Files works reliably after async PDF build) -->
+        <div id="export-ready-box" class="export-ready-box hidden">
+          <div class="export-ready-info">
+            <strong id="export-ready-title">ไฟล์พร้อมบันทึกแล้ว!</strong>
+            <small id="export-ready-meta">แตะปุ่มด้านล่างเพื่อบันทึกลงแอปไฟล์ (Save to Files) หรือแชร์</small>
+          </div>
+          <div class="export-ready-actions">
+            <button type="button" id="btn-export-native-share" class="btn btn-primary">บันทึกลงเครื่อง / แชร์</button>
+            <a id="link-export-direct-download" class="btn btn-secondary" download="merged-document.pdf" target="_blank" rel="noopener">เปิด / ดาวน์โหลด</a>
+          </div>
+        </div>
       </div>
-      <div class="modal-footer">
-        <button id="btn-cancel-export" class="btn btn-ghost">ยกเลิก</button>
-        <button id="btn-confirm-export" class="btn btn-primary">ดาวน์โหลด PDF</button>
+      <div class="modal-footer export-modal-footer">
+        <button type="button" id="btn-export-save-json" class="btn btn-ghost export-json-shortcut" title="ส่งออกเป็นไฟล์โปรเจกต์ .json เพื่อนำกลับไปแก้ไขต่อบนเครื่องอื่น">บันทึกโปรเจกต์ (.json)</button>
+        <div class="export-footer-right">
+          <button id="btn-cancel-export" class="btn btn-ghost">ปิด</button>
+          <button id="btn-confirm-export" class="btn btn-primary">ดาวน์โหลด PDF</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1137,7 +1152,7 @@
   <input type="file" id="input-pdf-file" accept=".pdf,application/pdf" multiple class="sr-only-input" />
   <input type="file" id="input-image-file" accept="image/png,image/jpeg,image/webp,image/gif" class="sr-only-input" />
   <input type="file" id="input-replace-image" accept="image/png,image/jpeg,image/webp,image/gif" class="sr-only-input" />
-  <input type="file" id="input-project-file" accept=".json,application/json" class="sr-only-input" />
+  <input type="file" id="input-project-file" accept=".json,.pdflayer.json,application/json,text/plain" class="sr-only-input" />
 
   <!-- App Modules -->
   <script type="module" src="js/app.js"></script>

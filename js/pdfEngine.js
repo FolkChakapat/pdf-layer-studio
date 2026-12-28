@@ -183,13 +183,19 @@ export async function importPdfFiles(fileList, onProgress) {
   return addedPagesCount;
 }
 
-/** Track active PDF.js render tasks per canvas so overlapping renders cancel cleanly */
+/** Track active PDF.js render tasks & sequence numbers per canvas so overlapping renders cancel cleanly */
 const activeRenderTasks = new WeakMap();
+const canvasRenderSeq = new WeakMap();
 
 /**
- * Render a page's base PDF content onto a target <canvas>.
+ * Render a page's base PDF content onto a target <canvas> using offscreen double-buffering.
+ * Keeps the previously rendered bitmap visible while PDF.js renders the new resolution offscreen,
+ * eliminating white flashing/flickering during zoom.
  */
 export async function renderBasePageToCanvas(page, canvas, scale = 1.0) {
+  const nextSeq = (canvasRenderSeq.get(canvas) || 0) + 1;
+  canvasRenderSeq.set(canvas, nextSeq);
+
   // Cancel any in-flight PDF.js render on this exact canvas first
   const prevTask = activeRenderTasks.get(canvas);
   if (prevTask) {
@@ -199,47 +205,50 @@ export async function renderBasePageToCanvas(page, canvas, scale = 1.0) {
     } catch (_) {
       /* ignore cancellation error */
     }
-    activeRenderTasks.delete(canvas);
+    if (activeRenderTasks.get(canvas) === prevTask) {
+      activeRenderTasks.delete(canvas);
+    }
   }
+
+  if (canvasRenderSeq.get(canvas) !== nextSeq) return;
 
   const { width, height } = getEffectivePageSize(page);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const pixelW = Math.max(1, Math.round(width * scale * dpr));
   const pixelH = Math.max(1, Math.round(height * scale * dpr));
 
-  canvas.width = pixelW;
-  canvas.height = pixelH;
+  // Immediately update CSS display size so existing bitmap scales smoothly without clearing
   canvas.style.width = `${width * scale}px`;
   canvas.style.height = `${height * scale}px`;
 
-  const ctx = canvas.getContext('2d');
-  ctx.save();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, pixelW, pixelH);
-  ctx.restore();
-
   if (!page.sourceId || !page.baseVisible) {
+    canvas.width = pixelW;
+    canvas.height = pixelH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, pixelW, pixelH);
     return;
   }
 
   const pdfDoc = await getPdfJsDoc(page.sourceId);
-  if (!pdfDoc) return;
+  if (!pdfDoc || canvasRenderSeq.get(canvas) !== nextSeq) return;
 
   const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
+  if (canvasRenderSeq.get(canvas) !== nextSeq) return;
+
   const totalRotation = ((page.intrinsicRotation || 0) + (page.rotation || 0)) % 360;
   const viewport = pdfPage.getViewport({ scale: scale * dpr, rotation: totalRotation });
 
-  // Double-check if another render started while we awaited getPage
-  const competing = activeRenderTasks.get(canvas);
-  if (competing) {
-    try {
-      competing.cancel();
-      await competing.promise.catch(() => {});
-    } catch (_) { /* ignore */ }
-  }
+  // Render onto an offscreen canvas so the visible canvas never clears to blank white
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = pixelW;
+  offCanvas.height = pixelH;
+  const offCtx = offCanvas.getContext('2d');
+  offCtx.fillStyle = '#ffffff';
+  offCtx.fillRect(0, 0, pixelW, pixelH);
 
   const renderTask = pdfPage.render({
-    canvasContext: ctx,
+    canvasContext: offCtx,
     viewport,
   });
   activeRenderTasks.set(canvas, renderTask);
@@ -256,6 +265,13 @@ export async function renderBasePageToCanvas(page, canvas, scale = 1.0) {
       activeRenderTasks.delete(canvas);
     }
   }
+
+  // Only swap into the visible canvas if this render is still the latest
+  if (canvasRenderSeq.get(canvas) !== nextSeq) return;
+  canvas.width = pixelW;
+  canvas.height = pixelH;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(offCanvas, 0, 0);
 }
 
 /**

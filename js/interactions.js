@@ -845,6 +845,30 @@ function sampleSurroundingBgHex(page, x, y, w, h) {
   );
 }
 
+/* ==================== Active Gesture Abort Registry (for 2-finger Pinch Interrupt) ==================== */
+
+let activeGestureCancel = null;
+
+function registerActiveGestureCancel(fn) {
+  activeGestureCancel = fn;
+}
+
+function clearActiveGestureCancel(fn) {
+  if (activeGestureCancel === fn) {
+    activeGestureCancel = null;
+  }
+}
+
+function abortActiveStageGesture() {
+  if (activeGestureCancel) {
+    const fn = activeGestureCancel;
+    activeGestureCancel = null;
+    try {
+      fn();
+    } catch (_) { /* ignore */ }
+  }
+}
+
 /* ==================== Main Stage Pointer Listeners ==================== */
 
 export function initCanvasInteractions() {
@@ -858,11 +882,10 @@ export function initCanvasInteractions() {
   let multiTouchCooldownTimer = null;
   let lastTapInfo = { layerId: null, time: 0, x: 0, y: 0 };
 
-  // Two-Finger Pinch-to-Zoom & 2-Finger Pan on Canvas Viewport (iPad / Mobile)
-  if (viewport) {
+  // Two-Finger GPU-Composited 60fps Pinch-to-Zoom & 2-Finger Pan (iPad / Mobile)
+  if (viewport && stage) {
     let pinchState = null;
     let pinchRaf = 0;
-    let pendingPinchZoom = null;
 
     const getTouchMetrics = (t1, t2) => ({
       dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
@@ -870,74 +893,133 @@ export function initCanvasInteractions() {
       midY: (t1.clientY + t2.clientY) / 2,
     });
 
+    const updateZoomReadoutLive = (z) => {
+      const label = `${Math.round(z * 100)}%`;
+      const btnFit = document.getElementById('btn-zoom-fit');
+      const statusCur = document.getElementById('status-cursor-info');
+      const moreFit = document.getElementById('btn-more-zoom-fit');
+      if (btnFit) btnFit.textContent = label;
+      if (statusCur) statusCur.textContent = label;
+      if (moreFit) moreFit.textContent = label;
+    };
+
+    const applyPinchTransform = () => {
+      pinchRaf = 0;
+      if (!pinchState) return;
+      const { stageStartLeft, stageStartTop, localX, localY, lastMidX, lastMidY, appliedRatio, previewZoom } = pinchState;
+      const tx = (lastMidX - stageStartLeft) - localX * appliedRatio;
+      const ty = (lastMidY - stageStartTop) - localY * appliedRatio;
+      stage.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${appliedRatio.toFixed(4)})`;
+      updateZoomReadoutLive(previewZoom);
+    };
+
+    const commitPinch = () => {
+      if (!pinchState) return;
+      if (pinchRaf) {
+        cancelAnimationFrame(pinchRaf);
+        pinchRaf = 0;
+      }
+      const { previewZoom, appliedRatio, localX, localY, lastMidX, lastMidY } = pinchState;
+      pinchState = null;
+
+      stage.style.transform = '';
+      stage.style.transformOrigin = '';
+      stage.style.willChange = '';
+
+      const finalZoom = Math.max(0.25, Math.min(3.0, Math.round(previewZoom * 100) / 100));
+      if (Math.abs(finalZoom - state.zoom) >= 0.005) {
+        setZoom(finalZoom);
+      } else {
+        updateZoomReadoutLive(state.zoom);
+      }
+
+      // Anchor scroll cleanly to the exact focal point under the user's fingers
+      const newStageRect = stage.getBoundingClientRect();
+      const targetScreenX = newStageRect.left + localX * appliedRatio;
+      const targetScreenY = newStageRect.top + localY * appliedRatio;
+      viewport.scrollLeft = Math.max(0, viewport.scrollLeft + (targetScreenX - lastMidX));
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + (targetScreenY - lastMidY));
+    };
+
+    viewport.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!e.isPrimary) {
+          isMultiTouchActive = true;
+          abortActiveStageGesture();
+        }
+      },
+      true
+    );
+
     viewport.addEventListener(
       'touchstart',
       (e) => {
-        if (e.touches.length >= 2) {
+        if (e.touches && e.touches.length >= 2) {
           e.preventDefault();
           clearTimeout(multiTouchCooldownTimer);
           isMultiTouchActive = true;
-          const m = getTouchMetrics(e.touches[0], e.touches[1]);
-          const vpRect = viewport.getBoundingClientRect();
-          pinchState = {
-            startDist: Math.max(12, m.dist),
-            startZoom: state.zoom,
-            lastMidX: m.midX,
-            lastMidY: m.midY,
-            anchorRelX: (viewport.scrollLeft + (m.midX - vpRect.left)) / Math.max(0.01, state.zoom),
-            anchorRelY: (viewport.scrollTop + (m.midY - vpRect.top)) / Math.max(0.01, state.zoom),
-          };
+          // Immediately cancel any single-finger pen/highlight/shape/eraser gesture that began when finger 1 landed
+          abortActiveStageGesture();
+
+          if (!pinchState) {
+            const m = getTouchMetrics(e.touches[0], e.touches[1]);
+            const stageRect = stage.getBoundingClientRect();
+            pinchState = {
+              startDist: Math.max(12, m.dist),
+              startZoom: state.zoom,
+              previewZoom: state.zoom,
+              appliedRatio: 1,
+              stageStartLeft: stageRect.left,
+              stageStartTop: stageRect.top,
+              localX: m.midX - stageRect.left,
+              localY: m.midY - stageRect.top,
+              lastMidX: m.midX,
+              lastMidY: m.midY,
+            };
+            stage.style.transformOrigin = '0 0';
+            stage.style.willChange = 'transform';
+          }
         }
       },
-      { passive: false }
+      { passive: false, capture: true }
     );
 
     viewport.addEventListener(
       'touchmove',
       (e) => {
-        if (e.touches.length >= 2 && pinchState) {
+        if (e.touches && e.touches.length >= 2 && pinchState) {
           e.preventDefault();
           const m = getTouchMetrics(e.touches[0], e.touches[1]);
-          const ratio = m.dist / pinchState.startDist;
-          const nextZoom = Math.max(0.25, Math.min(3.0, Math.round(pinchState.startZoom * ratio * 100) / 100));
-          const midX = m.midX;
-          const midY = m.midY;
-          pinchState.lastMidX = midX;
-          pinchState.lastMidY = midY;
+          const rawRatio = m.dist / pinchState.startDist;
+          const previewZoom = Math.max(0.25, Math.min(3.0, pinchState.startZoom * rawRatio));
+          pinchState.previewZoom = previewZoom;
+          pinchState.appliedRatio = previewZoom / Math.max(0.01, pinchState.startZoom);
+          pinchState.lastMidX = m.midX;
+          pinchState.lastMidY = m.midY;
 
-          pendingPinchZoom = { nextZoom, midX, midY };
           if (!pinchRaf) {
-            pinchRaf = requestAnimationFrame(() => {
-              pinchRaf = 0;
-              if (!pendingPinchZoom || !pinchState) return;
-              const { nextZoom: z, midX: mx, midY: my } = pendingPinchZoom;
-              pendingPinchZoom = null;
-              const vpRect = viewport.getBoundingClientRect();
-              if (Math.abs(z - state.zoom) >= 0.01) {
-                setZoom(z);
-              }
-              viewport.scrollLeft = Math.max(0, pinchState.anchorRelX * state.zoom - (mx - vpRect.left));
-              viewport.scrollTop = Math.max(0, pinchState.anchorRelY * state.zoom - (my - vpRect.top));
-            });
+            pinchRaf = requestAnimationFrame(applyPinchTransform);
           }
         }
       },
-      { passive: false }
+      { passive: false, capture: true }
     );
 
     const endPinch = (e) => {
-      if (e.touches.length < 2) {
-        pinchState = null;
+      const remaining = e.touches ? e.touches.length : 0;
+      if (remaining < 2 && pinchState) {
+        commitPinch();
       }
-      if (e.touches.length === 0 && isMultiTouchActive) {
+      if (remaining === 0 && isMultiTouchActive) {
         clearTimeout(multiTouchCooldownTimer);
         multiTouchCooldownTimer = setTimeout(() => {
           isMultiTouchActive = false;
-        }, 90);
+        }, 120);
       }
     };
-    viewport.addEventListener('touchend', endPinch, { passive: true });
-    viewport.addEventListener('touchcancel', endPinch, { passive: true });
+    viewport.addEventListener('touchend', endPinch, { passive: true, capture: true });
+    viewport.addEventListener('touchcancel', endPinch, { passive: true, capture: true });
   }
 
   window.addEventListener('keydown', (e) => {
@@ -1045,7 +1127,12 @@ export function initCanvasInteractions() {
   });
 
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || spacePanning || isMultiTouchActive || !e.isPrimary) return;
+    if (!e.isPrimary) {
+      // Secondary touch pointer landed -> immediately abort any active single-finger drawing/erasing gesture
+      abortActiveStageGesture();
+      return;
+    }
+    if (e.button !== 0 || spacePanning || isMultiTouchActive) return;
     const page = getSelectedPage();
     if (!page) return;
 
@@ -1768,12 +1855,20 @@ function handleConnectorDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
     renderConnectorPreviewSvg(previewSvg, page, x1, y1, x2, y2, tool, startBind, endBind);
   };
 
-  const onUp = () => {
+  const abortConnector = () => {
+    clearActiveGestureCancel(abortConnector);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
     previewSvg.classList.add('hidden');
     previewSvg.innerHTML = '';
     hideAnchorPortsOverlay();
+  };
+  registerActiveGestureCancel(abortConnector);
+
+  const onUp = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
+    abortConnector();
 
     if (Math.hypot(x2 - x1, y2 - y1) < 8) {
       x2 = x1 + 140;
@@ -1802,12 +1897,7 @@ function handleConnectorDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
 
   const onCancel = (e) => {
     if (e.pointerId !== startEvt.pointerId) return;
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', onCancel);
-    previewSvg.classList.add('hidden');
-    previewSvg.innerHTML = '';
-    hideAnchorPortsOverlay();
+    abortConnector();
   };
 
   window.addEventListener('pointermove', onMove);
@@ -1954,10 +2044,8 @@ function handleShapeDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
   };
 
   const onUp = (e) => {
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onUp);
-    previewSvg.classList.add('hidden');
-    previewSvg.innerHTML = '';
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
+    abortShape();
 
     let w = Math.abs(curX - startPt.x);
     let h = Math.abs(curY - startPt.y);
@@ -2008,13 +2096,19 @@ function handleShapeDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
     maybeResetToolAfterUse();
   };
 
-  const onCancel = (e) => {
-    if (e.pointerId !== startEvt.pointerId) return;
+  const abortShape = () => {
+    clearActiveGestureCancel(abortShape);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onCancel);
     previewSvg.classList.add('hidden');
     previewSvg.innerHTML = '';
+  };
+  registerActiveGestureCancel(abortShape);
+
+  const onCancel = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    abortShape();
   };
 
   window.addEventListener('pointermove', onMove);
@@ -2028,6 +2122,7 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
   const startPt = getPageCoordsFromPointer(startEvt, stageEl);
   const { width: pageW, height: pageH } = getEffectivePageSize(page);
   const rawPoints = [{ x: startPt.x, y: startPt.y }];
+  const isTouch = startEvt.pointerType === 'touch';
 
   const strokeColor = isHighlighter
     ? (state.highlightSettings.color || '#fde047')
@@ -2037,9 +2132,9 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
     : (state.drawSettings.strokeWidth || 3);
   const strokeOpacity = isHighlighter ? (state.highlightSettings.opacity ?? 0.45) : 1;
 
-  previewSvg.classList.remove('hidden');
-  previewSvg.setAttribute('viewBox', `0 0 ${pageW} ${pageH}`);
-  previewSvg.innerHTML = '';
+  let aborted = false;
+  let previewVisible = false;
+  let touchShowTimer = null;
 
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('fill', 'none');
@@ -2048,9 +2143,18 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
   path.setAttribute('stroke-width', String(strokeWidth));
   path.setAttribute('stroke-linecap', 'round');
   path.setAttribute('stroke-linejoin', 'round');
-  previewSvg.appendChild(path);
+
+  const ensurePreviewShown = () => {
+    if (previewVisible || aborted) return;
+    previewVisible = true;
+    previewSvg.classList.remove('hidden');
+    previewSvg.setAttribute('viewBox', `0 0 ${pageW} ${pageH}`);
+    previewSvg.innerHTML = '';
+    previewSvg.appendChild(path);
+  };
 
   const renderRawPath = () => {
+    if (aborted) return;
     if (rawPoints.length === 1) {
       path.setAttribute('d', `M ${rawPoints[0].x} ${rawPoints[0].y} l 0.1 0.1`);
       return;
@@ -2065,33 +2169,58 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
     d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
     path.setAttribute('d', d);
   };
-  renderRawPath();
+
+  if (isTouch) {
+    // Brief grace delay on touch so a 2-finger pinch never flashes a stray dot before finger 2 lands
+    touchShowTimer = setTimeout(() => {
+      if (!aborted) {
+        ensurePreviewShown();
+        renderRawPath();
+      }
+    }, 45);
+  } else {
+    ensurePreviewShown();
+    renderRawPath();
+  }
+
+  const cleanup = () => {
+    clearTimeout(touchShowTimer);
+    clearActiveGestureCancel(abort);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    previewSvg.classList.add('hidden');
+    previewSvg.innerHTML = '';
+  };
+
+  const abort = () => {
+    aborted = true;
+    rawPoints.length = 0;
+    cleanup();
+  };
+  registerActiveGestureCancel(abort);
 
   const onMove = (e) => {
-    if (e.pointerId !== startEvt.pointerId) return;
+    if (aborted || e.pointerId !== startEvt.pointerId) return;
     const pt = getPageCoordsFromPointer(e, stageEl);
     const prev = rawPoints[rawPoints.length - 1];
-    if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
     rawPoints.push({ x: pt.x, y: pt.y });
-    renderRawPath();
+    if (!previewVisible && (!isTouch || Math.hypot(pt.x - startPt.x, pt.y - startPt.y) >= 4)) {
+      ensurePreviewShown();
+    }
+    if (previewVisible) renderRawPath();
   };
 
   const onCancel = (e) => {
     if (e.pointerId !== startEvt.pointerId) return;
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', onCancel);
-    previewSvg.classList.add('hidden');
-    previewSvg.innerHTML = '';
+    abort();
   };
 
   const onUp = (e) => {
     if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', onCancel);
-    previewSvg.classList.add('hidden');
-    previewSvg.innerHTML = '';
+    if (aborted) return;
+    cleanup();
 
     if (rawPoints.length < 2) return;
 
@@ -2490,29 +2619,64 @@ function handleEraserGesture(startEvt, stageEl, page, updateCursorFn) {
     }
   };
 
-  // Erase immediately on initial touch/click
-  applyEraseAtPoint(lastPt);
+  const isTouch = startEvt.pointerType === 'touch';
+  let aborted = false;
+  let eraseActivated = !isTouch;
+  let touchActivateTimer = null;
+
+  const cleanup = () => {
+    clearTimeout(touchActivateTimer);
+    clearActiveGestureCancel(abort);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', abort);
+    if (isTouch) {
+      document.getElementById('eraser-cursor')?.classList.add('hidden');
+    }
+  };
+
+  const abort = () => {
+    aborted = true;
+    cleanup();
+  };
+  registerActiveGestureCancel(abort);
+
+  if (isTouch) {
+    // Brief grace window on touch so a 2-finger pinch never accidentally erases under finger 1
+    touchActivateTimer = setTimeout(() => {
+      if (!aborted && !eraseActivated) {
+        eraseActivated = true;
+        applyEraseAtPoint(lastPt);
+      }
+    }, 65);
+  } else {
+    applyEraseAtPoint(lastPt);
+  }
 
   const onMove = (e) => {
-    if (e.pointerId !== startEvt.pointerId) return;
+    if (aborted || e.pointerId !== startEvt.pointerId) return;
     if (updateCursorFn) updateCursorFn(e);
     const curPt = getPageCoordsFromPointer(e, stageEl);
+    if (!eraseActivated) {
+      if (Math.hypot(curPt.x - lastPt.x, curPt.y - lastPt.y) < 5) return;
+      eraseActivated = true;
+      applyEraseAtPoint(lastPt);
+    }
     applyEraseSegment(lastPt, curPt);
     lastPt = curPt;
   };
 
   const finish = (e) => {
     if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', finish);
-    window.removeEventListener('pointercancel', finish);
-    if (startEvt.pointerType === 'touch') {
-      document.getElementById('eraser-cursor')?.classList.add('hidden');
+    if (aborted) return;
+    if (!eraseActivated) {
+      applyEraseAtPoint(lastPt);
     }
+    cleanup();
     maybeResetToolAfterUse();
   };
 
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', finish);
-  window.addEventListener('pointercancel', finish);
+  window.addEventListener('pointercancel', abort);
 }

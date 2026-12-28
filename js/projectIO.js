@@ -57,21 +57,77 @@ export function exportProjectJson() {
   return JSON.stringify(payload);
 }
 
-export function downloadBlob(blob, filename) {
+export function isAppleTouchDevice() {
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function canShareFile(file) {
+  try {
+    return Boolean(
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function shareBlobFile(blob, filename) {
+  const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+  if (!canShareFile(file)) {
+    return { shared: false, reason: 'unsupported' };
+  }
+  try {
+    await navigator.share({ files: [file], title: filename });
+    return { shared: true };
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { shared: false, reason: 'cancelled' };
+    }
+    return { shared: false, reason: err?.name || 'error', error: err };
+  }
+}
+
+export function triggerAnchorDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.rel = 'noopener';
+  if (isAppleTouchDevice()) {
+    a.target = '_blank';
+  }
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  // Keep Blob URL alive long enough for mobile/iOS browsers to finish saving
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-export function saveProjectToFile(filename = 'project.pdflayer.json') {
+export async function downloadBlob(blob, filename) {
+  if (isAppleTouchDevice()) {
+    const res = await shareBlobFile(blob, filename);
+    if (res.shared || res.reason === 'cancelled') {
+      return res;
+    }
+  }
+  triggerAnchorDownload(blob, filename);
+  return { shared: false, downloaded: true };
+}
+
+export function createProjectJsonBlob() {
   const json = exportProjectJson();
-  const blob = new Blob([json], { type: 'application/json' });
-  downloadBlob(blob, filename);
+  return new Blob([json], { type: 'application/json' });
+}
+
+export async function saveProjectToFile(filename = 'project.pdflayer.json') {
+  const blob = createProjectJsonBlob();
+  return downloadBlob(blob, filename);
 }
 
 export async function loadProjectFromFile(file) {

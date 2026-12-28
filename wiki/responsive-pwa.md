@@ -16,7 +16,8 @@ PDF Layer Studio runs on a **single URL** and adapts automatically across **Desk
 
 Implemented across `css/styles.css` (`@media (pointer: coarse)`) and `js/interactions.js`:
 
-- **Pinch-to-Zoom & 2-Finger Pan:** Multi-touch `touchstart`/`touchmove` handlers on `#canvas-viewport` anchor zoom around the pinch midpoint while guarding single-pointer stage tools (`isMultiTouchActive`).
+- **60fps GPU Pinch-to-Zoom & 2-Finger Pan with Zero Flicker:** Multi-touch `touchstart`/`touchmove` handlers on `#canvas-viewport` apply pure GPU `translate3d(...) scale(...)` transforms during live pinching, committing `setZoom()` with exact focal-point scroll anchoring on release. `renderBasePageToCanvas()` in `js/pdfEngine.js` double-buffers PDF.js onto an offscreen canvas before atomically swapping into `#pdf-base-canvas`, and `renderStage()` debounces zoom-only PDF re-renders (130 ms) so zooming never flashes blank white.
+- **Multi-Touch Gesture Cancellation:** Landing a second finger (`touches.length >= 2` or `!e.isPrimary`) immediately calls `abortActiveStageGesture()`, cancelling any in-progress single-finger pen, highlighter, eraser, shape, or connector gesture (backed by brief 45–65 ms touch grace delays) so 2-finger zooming never leaves stray strokes or accidental erasures.
 - **Single-Finger Empty Background Pan:** On touch devices with the `select` tool active, dragging empty page background smoothly pans the viewport while tapping deselects layers.
 - **Touch Double-Tap Inline Editing:** Tracks double-taps within 340 ms on unlocked text and shape layers to launch `startInlineTextEdit()` / `startInlineShapeTextEdit()`.
 - **Long-Press Context Menu:** Holding a layer for 520 ms dispatches `studio:open-context-menu` to open `#stage-context-menu` at the touch coordinates.
@@ -32,4 +33,8 @@ Implemented across `css/styles.css` (`@media (pointer: coarse)`) and `js/interac
 - **`manifest.json`:** Standalone display mode (`display: "standalone"`), `#0f1117` background, `#161922` theme color, and SVG + PNG icons (`icons/icon.svg`, `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-maskable-512.png`).
 - **Apple / iOS Metadata (`index.html`):** `viewport-fit=cover`, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style="black-translucent"`, and `apple-touch-icon` (`icons/apple-touch-icon.png`).
 - **Service Worker (`sw.js`):** Network-first app-shell caching for fast updates, offline shell fallback, and browser PWA installability.
+- **iOS / iPadOS File Export & Project Save (`js/projectIO.js`, `js/app.js`):**
+  - Uses the **Web Share API (`navigator.share({ files })`)** for native iOS Share Sheet ("Save to Files" / AirDrop) support in both Safari and Add-to-Home-Screen PWA standalone mode, with a 60-second Blob URL lifetime and `target="_blank"` anchor fallback.
+  - Because async PDF generation expires iOS user-activation tokens, `#export-modal` presents a 1-tap `#export-ready-box` (`บันทึกลงเครื่อง / แชร์` + direct download link) on iOS/iPadOS once the PDF finishes building.
+  - Project `.pdflayer.json` export is accessible from Desktop Topbar, Mobile/Tablet `เพิ่มเติม` sheet, and `#btn-export-save-json` inside the Export Modal; `#input-project-file` accepts `.json,.pdflayer.json,application/json,text/plain` for iOS Files app compatibility.
 - **Install Triggers (`initPwaSupport()` in `js/app.js`):** Captures `beforeinstallprompt` for native one-tap installation on Android/Chrome/Desktop (`#btn-install-app-topbar` and `#btn-more-install-app`), hides install buttons when already running in `standalone` mode, and opens an interactive 3-step Safari guide modal (`#ios-install-modal`) on iOS/iPadOS.
