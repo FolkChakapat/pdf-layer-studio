@@ -1,5 +1,10 @@
 # Project Log
 
+## 2026-12-28 — Update GitHub Pages URL & Remote Origin (`chakapat-cho`)
+
+- Updated GitHub Pages mirror URL from `folkchakapat.github.io` to `https://chakapat-cho.github.io/pdf-layer-studio/` in `README.md` and `wiki/ci-cd-deployment.md` following the GitHub username rename.
+- Updated local git `origin` remote URL to `https://github.com/chakapat-cho/pdf-layer-studio.git`.
+
 ## 2026-12-28 — Single-Layer Multi-Stroke Ink Merging (Pen & Pen Highlighter)
 
 - Upgraded `draw` layers (`js/state.js`, `js/renderer.js`, `js/pdfEngine.js`, `js/interactions.js`) to a multi-stroke `strokes: [{ points, stroke, strokeWidth }, ...]` model via `getDrawLayerStrokes(layer)` while maintaining 100% backward compatibility with legacy single-stroke `layer.points` projects.

@@ -6,7 +6,7 @@ PDF Layer Studio deploys as an assets-only **Cloudflare Worker (Workers Static A
 
 - **Production — Cloudflare Workers (`prod`):** `https://pdf-layer-studio.cchokcha.workers.dev`
 - **Staging Preview — Cloudflare Workers (`staging`):** `https://staging-pdf-layer-studio.cchokcha.workers.dev`
-- **Mirror — GitHub Pages:** `https://folkchakapat.github.io/pdf-layer-studio/`
+- **Mirror — GitHub Pages:** `https://chakapat-cho.github.io/pdf-layer-studio/`
 - **Development (`dev`):** Not deployed to Cloudflare (CI validation only, local testing via `python serve.py`).
 
 ## Configuration

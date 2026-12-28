@@ -4,7 +4,7 @@ A 100% client-side web application for merging multiple PDF files and editing ea
 
 **Live Demo:**
 - **Cloudflare Workers:** https://pdf-layer-studio.cchokcha.workers.dev
-- **GitHub Pages:** https://folkchakapat.github.io/pdf-layer-studio/
+- **GitHub Pages:** https://chakapat-cho.github.io/pdf-layer-studio/
 
 ## Features
 
