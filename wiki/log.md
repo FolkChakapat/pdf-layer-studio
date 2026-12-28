@@ -1,5 +1,9 @@
 # Project Log
 
+## 2026-12-29 — Trash Can Delete Icons in Layers Panel
+
+- Replaced the `#btn-layer-del` header button label (`✕`) in `index.html` with a clear Trash Can SVG icon (disabled unless at least one selected layer is unlocked) and added a per-row Trash Can delete button (`btnRowDel`) to each layer row in `js/renderer.js` (`css/styles.css`), bumping Service Worker cache to `pdf-layer-studio-v6`.
+
 ## 2026-12-29 — Adjustable Curved Arrow Direction & Bend Handle
 
 - Added signed `curveOffset` support to curved connectors in `js/shapes.js` (`computeConnectorGeometry` + `drawConnectorOnCanvas`) so curved lines/arrows bend cleanly in either direction and export identically to high-DPI PDF.

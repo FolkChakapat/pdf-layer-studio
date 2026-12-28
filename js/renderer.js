@@ -29,6 +29,7 @@ import {
   reorderPage,
   reorderPagesBlock,
   updateLayer,
+  deleteLayer,
   reorderLayerIndex,
   reorderGroupBlock,
   toggleBaseLayerVisible,
@@ -54,6 +55,7 @@ import { startEyedropper } from './eyedropper.js';
 import { openRemoveBgModal, openCropImageModal } from './imageTools.js';
 
 const EYEDROPPER_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3-3a2.12 2.12 0 0 1 3 3l-3 3"/><path d="M12 6l6 6"/></svg>`;
+const TRASH_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
 let lastBaseRenderKey = '';
 let lastBaseContentKey = '';
@@ -1109,7 +1111,19 @@ function createLayerRowElement(page, layer, idx, selectedIdSet, inGroup = false)
     updateLayer(page.id, layer.id, { visible: layer.visible === false }, true);
   });
 
-  actions.append(btnLock, btnVis);
+  const btnRowDel = document.createElement('button');
+  btnRowDel.className = 'layer-toggle-btn danger';
+  btnRowDel.title = layer.locked ? 'ปลดล็อกก่อนเพื่อลบ Layer นี้' : 'ลบ Layer นี้';
+  btnRowDel.disabled = Boolean(layer.locked);
+  btnRowDel.innerHTML = TRASH_ICON_SVG;
+  btnRowDel.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!layer.locked) {
+      deleteLayer(page.id, layer.id);
+    }
+  });
+
+  actions.append(btnLock, btnVis, btnRowDel);
   row.append(icon, nameWrap, actions);
 
   row.addEventListener('click', (e) => {
@@ -1209,7 +1223,7 @@ export function renderLayersPanel() {
   btnUngroup.disabled = !hasGroupInSel;
   btnUp.disabled = selectedIndices.length === 0 || selectedIndices[selectedIndices.length - 1] >= page.layers.length - 1;
   btnDown.disabled = selectedIndices.length === 0 || selectedIndices[0] <= 0;
-  btnDel.disabled = selectedLayers.length === 0;
+  btnDel.disabled = !selectedLayers.some((l) => !l.locked);
 
   list.innerHTML = '';
 

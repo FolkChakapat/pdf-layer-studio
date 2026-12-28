@@ -1696,6 +1696,14 @@ body.resizing-col * {
 .layer-toggle-btn.active {
   color: var(--warning);
 }
+.layer-toggle-btn.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: #f87171;
+}
+.layer-toggle-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
 
 /* Properties Inspector */
 .properties-panel {
