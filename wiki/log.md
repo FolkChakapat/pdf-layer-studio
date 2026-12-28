@@ -1,5 +1,15 @@
 # Project Log
 
+## 2026-12-29 — Per-Tool Sticky Settings & iOS Portrait Popover Clipping Fix
+
+- **Per-Tool Sticky / Auto-Reset Settings (`js/state.js`, `js/renderer.js`, `js/app.js`, `index.html`, `css/styles.css`):**
+  - Replaced the single global `autoResetTool` boolean with per-tool `state.toolKeepMap` (`localStorage: pdfStudio.toolKeepMap`).
+  - Defaults: **`draw` (Pen), `highlight`, `eraser` = keep active (`true`)**; **`text`, `shape`, `line`, `image` = auto-reset to Select (`false`)**.
+  - Toolstrip button (`#btn-tool-lock-mode`) toggles the active tool's setting directly when on an editing tool, and opens `#tool-lock-modal` (full per-tool settings checklist + Reset Defaults) when on `select` or via `#btn-more-tool-lock` in the More Sheet.
+- **Fixed iPhone Portrait Shapes & Lines Popover Clipping (`index.html`, `css/styles.css`, `js/app.js`, `sw.js`):**
+  - Moved `#shapes-popover` and `#lines-popover` out of `.toolstrip` (`overflow-x: auto; -webkit-overflow-scrolling: touch`) directly to `<body>` root so iOS Safari WebKit never clips fixed popovers in portrait mode.
+  - Updated `positionToolPopover()` to use `window.visualViewport` coordinates for exact upward/downward placement across iPhone Portrait, iPhone Landscape, iPad, and Desktop; bumped Service Worker cache to `pdf-layer-studio-v3`.
+
 ## 2026-12-28 — Remove `staging` Branch (Simplify to `dev` + `prod`)
 
 - Deleted local and remote `staging` branch (`origin/staging`), simplifying the repository to a 2-branch model (`dev` for active development + CI dry-run, `prod` for Cloudflare Workers & GitHub Pages production).

@@ -10,6 +10,9 @@ import {
   state,
   SHAPE_TYPES,
   LINE_TYPES,
+  TOOL_KEEP_LABELS,
+  getToolKeepGroup,
+  isToolKeepActive,
   getSelectedPage,
   getSelectedLayer,
   getSelectedLayers,
@@ -269,28 +272,43 @@ export function renderChrome() {
     eraserCursor.classList.add('hidden');
   }
 
-  // Sync Sticky Tool / Auto-Reset toggle button (Toolstrip + More Sheet)
+  // Sync Per-Tool Sticky / Auto-Reset toggle button (Toolstrip + More Sheet)
   const btnToolLock = document.getElementById('btn-tool-lock-mode');
   const toolLockLabel = document.getElementById('tool-lock-label');
   const toolLockIcon = document.getElementById('tool-lock-icon');
-  const btnMoreToolLock = document.getElementById('btn-more-tool-lock');
-  const keepActive = !state.autoResetTool;
-  if (btnToolLock) {
-    btnToolLock.classList.toggle('keep-active', keepActive);
-    btnToolLock.title = keepActive
-      ? 'โหมดค้างเครื่องมือ (ค่าเริ่มต้น): ใช้งานต่อเนื่องจนกว่าจะสลับกลับเอง — คลิกเพื่อเปลี่ยนเป็นสลับกลับอัตโนมัติ'
-      : 'โหมดสลับกลับอัตโนมัติ: สลับกลับไปเครื่องมือเลือกหลังใช้งานแต่ละครั้ง — คลิกเพื่อเปลี่ยนเป็นค้างเครื่องมือ';
-  }
-  if (toolLockLabel) {
-    toolLockLabel.textContent = keepActive ? 'ค้างเครื่องมือ' : 'สลับกลับอัตโนมัติ';
-  }
-  if (toolLockIcon) {
-    toolLockIcon.innerHTML = keepActive
-      ? '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
-      : '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>';
-  }
-  if (btnMoreToolLock) {
-    btnMoreToolLock.textContent = keepActive ? 'ค้างเครื่องมือไว้' : 'สลับกลับอัตโนมัติ';
+  const activeGroup = getToolKeepGroup(state.activeTool);
+  if (activeGroup) {
+    const keepActive = isToolKeepActive(state.activeTool);
+    const groupName = TOOL_KEEP_LABELS[activeGroup] || activeGroup;
+    if (btnToolLock) {
+      btnToolLock.classList.toggle('keep-active', keepActive);
+      btnToolLock.title = keepActive
+        ? `${groupName}: ค้างเครื่องมือไว้หลังใช้งาน (คลิกเพื่อสลับเป็นสลับกลับอัตโนมัติ)`
+        : `${groupName}: สลับกลับไปเลือกอัตโนมัติหลังใช้งาน (คลิกเพื่อเปลี่ยนเป็นค้างเครื่องมือ)`;
+    }
+    if (toolLockLabel) {
+      toolLockLabel.textContent = keepActive ? 'ค้างเครื่องมือ' : 'สลับกลับอัตโนมัติ';
+    }
+    if (toolLockIcon) {
+      toolLockIcon.innerHTML = keepActive
+        ? '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+        : '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>';
+    }
+  } else {
+    if (btnToolLock) {
+      btnToolLock.classList.remove('keep-active');
+      btnToolLock.title = 'ตั้งค่าการค้างเครื่องมือแยกตามแต่ละเครื่องมือ';
+    }
+    if (toolLockLabel) {
+      toolLockLabel.textContent = 'ตั้งค่าค้างเครื่องมือ';
+    }
+    if (toolLockIcon) {
+      toolLockIcon.innerHTML =
+        '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>' +
+        '<line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>' +
+        '<line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>' +
+        '<line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>';
+    }
   }
 
   const page = getSelectedPage();

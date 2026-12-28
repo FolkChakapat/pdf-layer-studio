@@ -5,6 +5,12 @@
 import {
   state,
   SHAPE_TYPES,
+  DEFAULT_TOOL_KEEP_MAP,
+  TOOL_KEEP_LABELS,
+  getToolKeepGroup,
+  isToolKeepActive,
+  setToolKeepActive,
+  resetToolKeepDefaults,
   subscribe,
   getSelectedPage,
   getSelectedLayer,
@@ -31,7 +37,6 @@ import {
   setActiveTool,
   setHighlightMode,
   setEraserMode,
-  setAutoResetTool,
   maybeResetToolAfterUse,
   setZoom,
   undo,
@@ -140,7 +145,7 @@ async function addImageFileToCurrentPage(file) {
       preserveAspect: true,
       borderRadius: 0,
     });
-    maybeResetToolAfterUse();
+    maybeResetToolAfterUse('image');
     showToast(`เพิ่มรูปภาพ "${file.name}" เป็น Layer แล้ว`, 'success');
   } catch (err) {
     console.error(err);
@@ -833,39 +838,47 @@ function initBindings() {
     if (e.target.id === 'export-modal') closeExportModal();
   });
 
-  // Toolstrip direct buttons
+  // Toolstrip direct buttons & body-mounted popovers (prevents iOS Safari overflow-x clipping in portrait)
   const shapesPopover = document.getElementById('shapes-popover');
   const linesPopover = document.getElementById('lines-popover');
+  const btnShapeMenu = document.getElementById('btn-shape-menu');
+  const btnLineMenu = document.getElementById('btn-line-menu');
+
   const closePopovers = () => {
     shapesPopover?.classList.add('hidden');
     linesPopover?.classList.add('hidden');
+    btnShapeMenu?.setAttribute('aria-expanded', 'false');
+    btnLineMenu?.setAttribute('aria-expanded', 'false');
   };
 
-  // Position tool popovers smartly on Tablet/Mobile so horizontal scroll never clips them
+  // Position fixed body-root popovers relative to trigger button on ALL viewports (Desktop, iPad, iPhone Portrait/Landscape)
   const positionToolPopover = (triggerBtn, popoverEl) => {
     if (!triggerBtn || !popoverEl) return;
-    if (window.innerWidth > 1080) {
-      popoverEl.style.left = '';
-      popoverEl.style.top = '';
-      popoverEl.style.bottom = '';
-      popoverEl.style.transform = '';
-      return;
-    }
     const rect = triggerBtn.getBoundingClientRect();
-    const popW = Math.min(popoverEl.offsetWidth || 240, window.innerWidth - 24);
-    const centerX = Math.max(12 + popW / 2, Math.min(window.innerWidth - 12 - popW / 2, rect.left + rect.width / 2));
-    popoverEl.style.left = `${centerX}px`;
-    popoverEl.style.transform = 'translateX(-50%)';
-    if (window.innerWidth < 768) {
-      // Mobile: toolstrip sits at the bottom, so popover opens cleanly upward
-      popoverEl.style.top = 'auto';
-      popoverEl.style.bottom = `${Math.max(12, window.innerHeight - rect.top + 8)}px`;
-    } else {
-      // Tablet: toolstrip sits at the top, so popover opens downward
+    const vpW = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+    const vpH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const popW = Math.min(popoverEl.offsetWidth || 244, vpW - 24);
+    const popH = popoverEl.offsetHeight || 220;
+    const leftPx = Math.max(12, Math.min(vpW - 12 - popW, rect.left + rect.width / 2 - popW / 2));
+
+    popoverEl.style.left = `${Math.round(leftPx)}px`;
+    popoverEl.style.transform = 'none';
+
+    const openUpward = vpW < 768 || rect.bottom + popH + 16 > vpH;
+    if (openUpward) {
+      const topPx = Math.max(12, rect.top - popH - 8);
+      popoverEl.style.top = `${Math.round(topPx)}px`;
       popoverEl.style.bottom = 'auto';
-      popoverEl.style.top = `${rect.bottom + 8}px`;
+    } else {
+      const topPx = Math.min(vpH - popH - 12, rect.bottom + 8);
+      popoverEl.style.top = `${Math.round(Math.max(12, topPx))}px`;
+      popoverEl.style.bottom = 'auto';
     }
   };
+
+  document.querySelector('.toolstrip')?.addEventListener('scroll', closePopovers, { passive: true });
+  window.addEventListener('resize', closePopovers);
+  window.addEventListener('orientationchange', closePopovers);
 
   const ensureAtLeastOnePage = () => {
     if (state.pages.length === 0) {
@@ -888,13 +901,14 @@ function initBindings() {
   });
 
   // Shapes dropdown menu
-  document.getElementById('btn-shape-menu')?.addEventListener('click', (e) => {
+  btnShapeMenu?.addEventListener('click', (e) => {
     e.stopPropagation();
     const trigger = e.currentTarget;
     const wasHidden = shapesPopover.classList.contains('hidden');
     closePopovers();
     if (wasHidden) {
       shapesPopover.classList.remove('hidden');
+      btnShapeMenu.setAttribute('aria-expanded', 'true');
       positionToolPopover(trigger, shapesPopover);
     }
   });
@@ -909,13 +923,14 @@ function initBindings() {
   });
 
   // Lines / Arrows dropdown menu
-  document.getElementById('btn-line-menu')?.addEventListener('click', (e) => {
+  btnLineMenu?.addEventListener('click', (e) => {
     e.stopPropagation();
     const trigger = e.currentTarget;
     const wasHidden = linesPopover.classList.contains('hidden');
     closePopovers();
     if (wasHidden) {
       linesPopover.classList.remove('hidden');
+      btnLineMenu.setAttribute('aria-expanded', 'true');
       positionToolPopover(trigger, linesPopover);
     }
   });
@@ -930,7 +945,7 @@ function initBindings() {
   });
 
   window.addEventListener('click', (e) => {
-    if (!e.target.closest('.tool-dropdown')) {
+    if (!e.target.closest('.tool-dropdown') && !e.target.closest('.tool-popover')) {
       closePopovers();
     }
   });
@@ -1014,19 +1029,76 @@ function initBindings() {
     drawWidthVal.textContent = `${state.drawSettings.strokeWidth}px`;
   });
 
-  // Sticky Tool vs Auto-Reset Toggle (Toolstrip + More Sheet)
-  const toggleToolLockMode = () => {
-    const nextAutoReset = !state.autoResetTool;
-    setAutoResetTool(nextAutoReset);
+  // Per-Tool Sticky vs Auto-Reset Settings (Toolstrip quick toggle + Full Per-Tool Settings Modal)
+  const toolLockModal = document.getElementById('tool-lock-modal');
+  const toolLockList = document.getElementById('tool-lock-settings-list');
+
+  const renderToolLockSettingsList = () => {
+    if (!toolLockList) return;
+    toolLockList.innerHTML = '';
+    const groups = ['draw', 'highlight', 'eraser', 'text', 'shape', 'line', 'image'];
+    for (const g of groups) {
+      const keep = Boolean(state.toolKeepMap[g]);
+      const row = document.createElement('div');
+      row.className = 'tool-lock-row';
+      row.innerHTML = `
+        <span class="tool-lock-row-label">${TOOL_KEEP_LABELS[g] || g}</span>
+        <div class="seg-group" role="group" aria-label="${TOOL_KEEP_LABELS[g] || g}">
+          <button type="button" class="seg-btn${keep ? ' active' : ''}" data-lock-group="${g}" data-keep="true">ค้างไว้</button>
+          <button type="button" class="seg-btn${!keep ? ' active' : ''}" data-lock-group="${g}" data-keep="false">สลับกลับ</button>
+        </div>
+      `;
+      row.querySelectorAll('[data-lock-group]').forEach((b) => {
+        b.addEventListener('click', () => {
+          setToolKeepActive(g, b.dataset.keep === 'true');
+          renderToolLockSettingsList();
+        });
+      });
+      toolLockList.appendChild(row);
+    }
+  };
+
+  const openToolLockModal = () => {
+    closePopovers();
+    renderToolLockSettingsList();
+    toolLockModal?.classList.remove('hidden');
+  };
+  const closeToolLockModal = () => {
+    toolLockModal?.classList.add('hidden');
+  };
+
+  document.getElementById('btn-close-tool-lock-modal')?.addEventListener('click', closeToolLockModal);
+  document.getElementById('btn-done-tool-lock-modal')?.addEventListener('click', closeToolLockModal);
+  toolLockModal?.addEventListener('click', (e) => {
+    if (e.target === toolLockModal) closeToolLockModal();
+  });
+  document.getElementById('btn-reset-tool-lock-defaults')?.addEventListener('click', () => {
+    resetToolKeepDefaults();
+    renderToolLockSettingsList();
+    showToast('คืนค่าเริ่มต้นแล้ว (ค้างเฉพาะ ปากกา, ไฮไลต์, ยางลบ)', 'info');
+  });
+
+  document.getElementById('btn-tool-lock-mode')?.addEventListener('click', () => {
+    const group = getToolKeepGroup(state.activeTool);
+    if (!group) {
+      openToolLockModal();
+      return;
+    }
+    const nextKeep = !isToolKeepActive(state.activeTool);
+    setToolKeepActive(group, nextKeep);
+    const label = TOOL_KEEP_LABELS[group] || group;
     showToast(
-      nextAutoReset
-        ? 'เปิดโหมดสลับกลับไป "เลือก" อัตโนมัติหลังใช้งาน'
-        : 'เปิดโหมดค้างเครื่องมือไว้ (สลับกลับด้วยตนเอง)',
+      nextKeep
+        ? `${label}: เปลี่ยนเป็นค้างเครื่องมือไว้`
+        : `${label}: เปลี่ยนเป็นสลับกลับอัตโนมัติ`,
       'info'
     );
-  };
-  document.getElementById('btn-tool-lock-mode')?.addEventListener('click', toggleToolLockMode);
-  document.getElementById('btn-more-tool-lock')?.addEventListener('click', toggleToolLockMode);
+  });
+
+  document.getElementById('btn-more-tool-lock')?.addEventListener('click', () => {
+    document.getElementById('btn-close-more-sheet')?.click();
+    openToolLockModal();
+  });
 
   // Image file input
   inputImage.addEventListener('change', async () => {

@@ -268,9 +268,9 @@
 
           <div class="divider-v"></div>
 
-          <!-- Consolidated Shapes Dropdown Menu -->
+          <!-- Consolidated Shapes Dropdown Menu (popover lives at body root to avoid iOS Safari overflow-x clipping) -->
           <div class="tool-dropdown" id="shapes-dropdown">
-            <button id="btn-shape-menu" class="tool-btn has-caret" type="button" title="รูปร่าง (R)">
+            <button id="btn-shape-menu" class="tool-btn has-caret" type="button" title="รูปร่าง (R)" aria-haspopup="menu" aria-expanded="false">
               <span id="shape-menu-icon" class="tool-icon-slot">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="3" y="5" width="18" height="14" rx="1"/>
@@ -281,52 +281,11 @@
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </button>
-            <div id="shapes-popover" class="tool-popover hidden" role="menu">
-              <div class="popover-title">เลือกรูปร่าง</div>
-              <div class="shape-grid">
-                <button class="shape-option" data-tool="rect" title="สี่เหลี่ยม (R)">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14"/></svg>
-                  <span>สี่เหลี่ยม</span>
-                </button>
-                <button class="shape-option" data-tool="roundedRect" title="สี่เหลี่ยมมุมมน">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="4"/></svg>
-                  <span>มุมมน</span>
-                </button>
-                <button class="shape-option" data-tool="ellipse" title="วงกลม / วงรี (O)">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg>
-                  <span>วงกลม</span>
-                </button>
-                <button class="shape-option" data-tool="triangle" title="สามเหลี่ยม">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 4 21 20 3 20"/></svg>
-                  <span>สามเหลี่ยม</span>
-                </button>
-                <button class="shape-option" data-tool="diamond" title="ข้าวหลามตัด (Flowchart)">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 21 12 12 21 3 12"/></svg>
-                  <span>ข้าวหลามตัด</span>
-                </button>
-                <button class="shape-option" data-tool="hexagon" title="หกเหลี่ยม">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="7 4 17 4 22 12 17 20 7 20 2 12"/></svg>
-                  <span>หกเหลี่ยม</span>
-                </button>
-                <button class="shape-option" data-tool="star" title="ดาว 5 แฉก">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3"/></svg>
-                  <span>ดาว</span>
-                </button>
-                <button class="shape-option" data-tool="blockArrow" title="ลูกศรทึบ">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 9 14 9 14 5 21 12 14 19 14 15 3 15"/></svg>
-                  <span>ลูกศรทึบ</span>
-                </button>
-                <button class="shape-option" data-tool="callout" title="กล่องคำพูด">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>
-                  <span>คำพูด</span>
-                </button>
-              </div>
-            </div>
           </div>
 
-          <!-- Lines & Smart Connectors Dropdown Menu -->
+          <!-- Lines & Smart Connectors Dropdown Menu (popover lives at body root to avoid iOS Safari overflow-x clipping) -->
           <div class="tool-dropdown" id="lines-dropdown">
-            <button id="btn-line-menu" class="tool-btn has-caret" type="button" title="เส้นและลูกศรเชื่อมรูปร่าง (L / A)">
+            <button id="btn-line-menu" class="tool-btn has-caret" type="button" title="เส้นและลูกศรเชื่อมรูปร่าง (L / A)" aria-haspopup="menu" aria-expanded="false">
               <span id="line-menu-icon" class="tool-icon-slot">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="5" y1="19" x2="19" y2="5"/>
@@ -338,31 +297,6 @@
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </button>
-            <div id="lines-popover" class="tool-popover hidden" role="menu">
-              <div class="popover-title">เส้นและลูกศร (ลากเชื่อมรูปร่างได้)</div>
-              <div class="line-menu-list">
-                <button class="line-option" data-tool="line" title="เส้นตรง (L)">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/></svg>
-                  <span>เส้นตรง (Line)</span>
-                </button>
-                <button class="line-option" data-tool="arrow" title="ลูกศร (A)">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/><polyline points="11 4 20 4 20 13"/></svg>
-                  <span>ลูกศร (Arrow)</span>
-                </button>
-                <button class="line-option" data-tool="doubleArrow" title="ลูกศรสองหัว">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/><polyline points="11 4 20 4 20 13"/><polyline points="13 20 4 20 4 11"/></svg>
-                  <span>ลูกศรสองหัว (Double Arrow)</span>
-                </button>
-                <button class="line-option" data-tool="elbowArrow" title="ลูกศรหักมุม 90° (เหมาะสำหรับ Flowchart)">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 18 12 18 12 6 20 6"/><polyline points="16 2 20 6 16 10"/></svg>
-                  <span>ลูกศรหักมุม 90° (Elbow)</span>
-                </button>
-                <button class="line-option" data-tool="curvedArrow" title="ลูกศรเส้นโค้ง (Curved)">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19 C 4 8, 14 6, 20 6"/><polyline points="16 2 20 6 16 10"/></svg>
-                  <span>ลูกศรโค้ง (Curved)</span>
-                </button>
-              </div>
-            </div>
           </div>
 
           <button class="tool-btn" data-tool="highlight" title="แถบไฮไลต์ข้อความ (H)">
@@ -722,8 +656,8 @@
       </div>
 
       <div class="more-sheet-zoom-row">
-        <span class="more-row-label">โหมดหลังใช้เครื่องมือ</span>
-        <button type="button" id="btn-more-tool-lock" class="btn btn-secondary btn-sm-toggle">ค้างเครื่องมือไว้</button>
+        <span class="more-row-label">ตั้งค่าค้างเครื่องมือ (แยกตามเครื่องมือ)</span>
+        <button type="button" id="btn-more-tool-lock" class="btn btn-secondary btn-sm-toggle">ตั้งค่า...</button>
       </div>
 
       <div class="more-sheet-grid">
@@ -781,6 +715,93 @@
           </svg>
           <span>เพิ่มลงหน้าจอโฮม</span>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Tool Popovers (mounted at body root so iOS Safari overflow-x toolstrip NEVER clips them!) -->
+  <div id="shapes-popover" class="tool-popover hidden" role="menu" aria-label="เลือกรูปร่าง">
+    <div class="popover-title">เลือกรูปร่าง</div>
+    <div class="shape-grid">
+      <button type="button" class="shape-option" data-tool="rect" title="สี่เหลี่ยม (R)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14"/></svg>
+        <span>สี่เหลี่ยม</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="roundedRect" title="สี่เหลี่ยมมุมมน">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="4"/></svg>
+        <span>มุมมน</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="ellipse" title="วงกลม / วงรี (O)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg>
+        <span>วงกลม</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="triangle" title="สามเหลี่ยม">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 4 21 20 3 20"/></svg>
+        <span>สามเหลี่ยม</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="diamond" title="ข้าวหลามตัด (Flowchart)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 21 12 12 21 3 12"/></svg>
+        <span>ข้าวหลามตัด</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="hexagon" title="หกเหลี่ยม">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="7 4 17 4 22 12 17 20 7 20 2 12"/></svg>
+        <span>หกเหลี่ยม</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="star" title="ดาว 5 แฉก">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3"/></svg>
+        <span>ดาว</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="blockArrow" title="ลูกศรทึบ">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 9 14 9 14 5 21 12 14 19 14 15 3 15"/></svg>
+        <span>ลูกศรทึบ</span>
+      </button>
+      <button type="button" class="shape-option" data-tool="callout" title="กล่องคำพูด">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>
+        <span>คำพูด</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="lines-popover" class="tool-popover hidden" role="menu" aria-label="เลือกเส้นและลูกศร">
+    <div class="popover-title">เส้นและลูกศร (ลากเชื่อมรูปร่างได้)</div>
+    <div class="line-menu-list">
+      <button type="button" class="line-option" data-tool="line" title="เส้นตรง (L)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/></svg>
+        <span>เส้นตรง (Line)</span>
+      </button>
+      <button type="button" class="line-option" data-tool="arrow" title="ลูกศร (A)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/><polyline points="11 4 20 4 20 13"/></svg>
+        <span>ลูกศร (Arrow)</span>
+      </button>
+      <button type="button" class="line-option" data-tool="doubleArrow" title="ลูกศรสองหัว">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/><polyline points="11 4 20 4 20 13"/><polyline points="13 20 4 20 4 11"/></svg>
+        <span>ลูกศรสองหัว (Double Arrow)</span>
+      </button>
+      <button type="button" class="line-option" data-tool="elbowArrow" title="ลูกศรหักมุม 90° (เหมาะสำหรับ Flowchart)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 18 12 18 12 6 20 6"/><polyline points="16 2 20 6 16 10"/></svg>
+        <span>ลูกศรหักมุม 90° (Elbow)</span>
+      </button>
+      <button type="button" class="line-option" data-tool="curvedArrow" title="ลูกศรเส้นโค้ง (Curved)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19 C 4 8, 14 6, 20 6"/><polyline points="16 2 20 6 16 10"/></svg>
+        <span>ลูกศรโค้ง (Curved)</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Per-Tool Sticky / Auto-Reset Settings Modal -->
+  <div id="tool-lock-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tool-lock-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="tool-lock-modal-title">ตั้งค่าการค้างเครื่องมือ (แยกตามเครื่องมือ)</h3>
+        <button type="button" id="btn-close-tool-lock-modal" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="ios-install-lead">เลือกว่าหลังใช้งานแต่ละเครื่องมือเสร็จ จะให้ <strong>ค้างเครื่องมือไว้</strong> เพื่อใช้ต่อเนื่อง หรือ <strong>สลับกลับไปเลือก</strong> อัตโนมัติ:</p>
+        <div id="tool-lock-settings-list" class="tool-lock-settings-list"></div>
+      </div>
+      <div class="modal-footer export-modal-footer">
+        <button type="button" id="btn-reset-tool-lock-defaults" class="btn btn-ghost">คืนค่าเริ่มต้น</button>
+        <button type="button" id="btn-done-tool-lock-modal" class="btn btn-primary">เสร็จสิ้น</button>
       </div>
     </div>
   </div>

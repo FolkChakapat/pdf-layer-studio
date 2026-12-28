@@ -157,12 +157,51 @@ function loadRecentColors() {
   return defaults;
 }
 
-function loadAutoResetTool() {
-  try {
-    return localStorage.getItem('pdfStudio.autoResetTool') === 'true';
-  } catch (_) {
-    return false;
+export const DEFAULT_TOOL_KEEP_MAP = {
+  draw: true,
+  highlight: true,
+  eraser: true,
+  text: false,
+  shape: false,
+  line: false,
+  image: false,
+};
+
+export const TOOL_KEEP_LABELS = {
+  draw: 'ปากกา / วาดเส้น',
+  highlight: 'ไฮไลต์',
+  eraser: 'ยางลบ',
+  text: 'ข้อความ',
+  shape: 'รูปร่าง',
+  line: 'เส้น / ลูกศร',
+  image: 'รูปภาพ',
+};
+
+export function getToolKeepGroup(tool) {
+  if (!tool || tool === 'select') return null;
+  if (tool === 'draw' || tool === 'highlight' || tool === 'eraser' || tool === 'text' || tool === 'image') {
+    return tool;
   }
+  if (SHAPE_TYPES.includes(tool)) return 'shape';
+  if (LINE_TYPES.includes(tool)) return 'line';
+  return null;
+}
+
+function loadToolKeepMap() {
+  try {
+    const raw = localStorage.getItem('pdfStudio.toolKeepMap');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const merged = { ...DEFAULT_TOOL_KEEP_MAP };
+        for (const k of Object.keys(DEFAULT_TOOL_KEEP_MAP)) {
+          if (typeof parsed[k] === 'boolean') merged[k] = parsed[k];
+        }
+        return merged;
+      }
+    }
+  } catch (_) { /* ignore */ }
+  return { ...DEFAULT_TOOL_KEEP_MAP };
 }
 
 export const state = {
@@ -216,8 +255,8 @@ export const state = {
     size: 16,
   },
 
-  /** false (default) = keep active tool until user switches manually; true = auto-reset to Select after use */
-  autoResetTool: loadAutoResetTool(),
+  /** Per-tool sticky setting: true = keep tool active after use, false = auto-switch back to Select */
+  toolKeepMap: loadToolKeepMap(),
 
   historyPast: [],
   historyFuture: [],
@@ -1243,16 +1282,34 @@ export function setEraserMode(mode) {
   notify('tool');
 }
 
-export function setAutoResetTool(enabled) {
-  state.autoResetTool = Boolean(enabled);
+export function isToolKeepActive(tool = state.activeTool) {
+  const group = getToolKeepGroup(tool);
+  if (!group) return false;
+  return Boolean(state.toolKeepMap[group]);
+}
+
+export function setToolKeepActive(toolOrGroup, keepActive) {
+  const group = Object.prototype.hasOwnProperty.call(DEFAULT_TOOL_KEEP_MAP, toolOrGroup)
+    ? toolOrGroup
+    : getToolKeepGroup(toolOrGroup);
+  if (!group) return;
+  state.toolKeepMap[group] = Boolean(keepActive);
   try {
-    localStorage.setItem('pdfStudio.autoResetTool', String(state.autoResetTool));
+    localStorage.setItem('pdfStudio.toolKeepMap', JSON.stringify(state.toolKeepMap));
   } catch (_) { /* ignore */ }
   notify('tool');
 }
 
-export function maybeResetToolAfterUse() {
-  if (state.autoResetTool) {
+export function resetToolKeepDefaults() {
+  state.toolKeepMap = { ...DEFAULT_TOOL_KEEP_MAP };
+  try {
+    localStorage.removeItem('pdfStudio.toolKeepMap');
+  } catch (_) { /* ignore */ }
+  notify('tool');
+}
+
+export function maybeResetToolAfterUse(usedTool = state.activeTool) {
+  if (!isToolKeepActive(usedTool)) {
     setActiveTool('select');
   }
 }

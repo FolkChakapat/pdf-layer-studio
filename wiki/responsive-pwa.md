@@ -27,7 +27,8 @@ Implemented across `css/styles.css` (`@media (pointer: coarse)`) and `js/interac
 - **Floating Touch Selection Bar (`#touch-selection-bar`):** Appears when layer(s) are selected on Tablet/Mobile for 1-tap `Edit Text`, `Properties`, `Duplicate`, `Delete`, and `More (...)`.
 - **Enlarged Touch Hit Targets:** Resize handles, rotation knob, connector endpoints, and crop handles expand with invisible `::after` hit zones on coarse pointers; `pointercancel` cleanup prevents stuck drag listeners.
 - **Touch Page Reordering:** Up/Down (`↑`/`↓`) buttons appear inside `.page-card-actions` on touch/tablet/mobile viewports to reorder pages without HTML5 drag-and-drop.
-- **Smart Popover Positioning:** `#shapes-popover` and `#lines-popover` position dynamically (`position: fixed`), opening upward above the bottom Toolstrip on Mobile and downward on Tablet, clamped inside the viewport and layered above `#touch-selection-bar`.
+- **Body-Mounted Tool Popovers (`#shapes-popover`, `#lines-popover`):** Mounted directly under `<body>` (outside `.toolstrip`'s `overflow-x: auto` container) and positioned via `position: fixed` using `window.visualViewport` so iOS Safari Portrait (e.g., iPhone 13 Pro Max `428×926`) never clips popovers when opening upward above the bottom toolstrip.
+- **Smart Popover Positioning:** Both popovers open upward above the bottom Toolstrip on Mobile Portrait and downward below the Toolstrip on Tablet/Desktop/Landscape, always clamped inside the viewport.
 
 ## PWA ("Add to Home Screen")
 

@@ -657,17 +657,17 @@ html, body {
 }
 
 .tool-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
+  position: fixed;
+  top: 0;
+  left: 0;
   background: var(--bg-panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   padding: 8px;
-  z-index: 120;
-  min-width: 224px;
+  z-index: 600;
+  min-width: 232px;
+  max-width: calc(100vw - 24px);
 }
 
 .popover-title {
@@ -895,6 +895,39 @@ html, body {
 
 .export-json-shortcut {
   color: #a5b4fc;
+}
+
+.tool-lock-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-lock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.tool-lock-row-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.tool-lock-row .seg-group {
+  flex-shrink: 0;
+}
+
+.tool-lock-row .seg-btn {
+  padding: 0 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .inline-opt {
@@ -2550,6 +2583,15 @@ body.resizing-col * {
   .crop-se { bottom: -9px; right: -9px; }
   .crop-sw { bottom: -9px; left: -9px; }
 
+  .shape-option {
+    padding: 10px 6px;
+    min-height: 54px;
+  }
+  .line-option {
+    padding: 10px 10px;
+    min-height: 42px;
+  }
+
   .page-card-actions {
     opacity: 1;
   }
@@ -2593,6 +2635,15 @@ body.resizing-col * {
     align-items: center;
     gap: 1px;
   }
+  .shape-option {
+    padding: 10px 6px;
+    min-height: 54px;
+  }
+  .line-option {
+    padding: 10px 10px;
+    min-height: 42px;
+  }
+
   .page-card-actions {
     opacity: 1;
   }
@@ -2634,11 +2685,7 @@ body.resizing-col * {
     flex-shrink: 0;
   }
   .tool-popover {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
-    max-width: calc(100vw - 24px);
-    z-index: 420;
+    z-index: 600;
   }
 
   /* Right Drawer Segmented Tab Switcher (Properties / Layers) */
