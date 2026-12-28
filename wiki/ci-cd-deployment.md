@@ -5,8 +5,7 @@ PDF Layer Studio deploys as an assets-only **Cloudflare Worker (Workers Static A
 ## Live Environments
 
 - **Production — Cloudflare Workers (`prod`):** `https://pdf-layer-studio.cchokcha.workers.dev`
-- **Staging Preview — Cloudflare Workers (`staging`):** `https://staging-pdf-layer-studio.cchokcha.workers.dev`
-- **Mirror — GitHub Pages:** `https://chakapat-cho.github.io/pdf-layer-studio/`
+- **Mirror — GitHub Pages (`prod`):** `https://chakapat-cho.github.io/pdf-layer-studio/`
 - **Development (`dev`):** Not deployed to Cloudflare (CI validation only, local testing via `python serve.py`).
 
 ## Configuration
@@ -17,8 +16,7 @@ PDF Layer Studio deploys as an assets-only **Cloudflare Worker (Workers Static A
   1. Validates every file in `js/*.js` and `sw.js` using `node --check`.
   2. Packages only web runtime files (`index.html`, `manifest.json`, `sw.js`, `css/`, `js/`, `icons/`) into `dist/` (excluding `serve.py`, `README.md`, `wiki/`, and repo metadata).
   3. Installs `cf` globally on Node.js 24 and runs:
-     - **Push to `dev` or Pull Requests (`staging`, `prod`):** `cf deploy ./dist --dry-run` (CI validation only, no secrets needed, no public deployment).
-     - **Push to `staging`:** `cf previews deploy ./dist --preview-name staging` → Staging Preview URL.
+     - **Push to `dev` or Pull Requests (`prod`):** `cf deploy ./dist --dry-run` (CI validation only, no secrets needed, no public deployment).
      - **Push to `prod`:** `cf deploy ./dist` → Production `workers.dev` URL.
   4. Supports manual runs via `workflow_dispatch` and cancels superseded runs per branch via `concurrency`.
 

@@ -1,5 +1,10 @@
 # Project Log
 
+## 2026-12-28 — Remove `staging` Branch (Simplify to `dev` + `prod`)
+
+- Deleted local and remote `staging` branch (`origin/staging`), simplifying the repository to a 2-branch model (`dev` for active development + CI dry-run, `prod` for Cloudflare Workers & GitHub Pages production).
+- Removed `staging` triggers and preview deploy step from `.github/workflows/deploy.yml` and updated `wiki/index.md` and `wiki/ci-cd-deployment.md`.
+
 ## 2026-12-28 — Unified Pointer-Event Pinch Isolation & 120–240 Hz Smooth Pen Sampling
 
 - **Watertight 2-Finger Pinch Isolation (`js/interactions.js`, `js/renderer.js`, `css/styles.css`, `sw.js`):**

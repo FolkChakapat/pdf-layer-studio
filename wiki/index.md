@@ -13,8 +13,7 @@ This is the persistent knowledge base for **PDF Layer Studio**, a 100% client-si
 | Branch | Role | CI/CD Behavior |
 | :--- | :--- | :--- |
 | `dev` | Active development (default branch) | CI only (`node --check` + `cf deploy ./dist --dry-run`; not deployed publicly) |
-| `staging` | Pre-release / QA verification | Cloudflare Workers Preview (`https://staging-pdf-layer-studio.cchokcha.workers.dev`) |
-| `prod` | Production release | Cloudflare Workers Production (`https://pdf-layer-studio.cchokcha.workers.dev`) |
+| `prod` | Production release | Cloudflare Workers Production (`https://pdf-layer-studio.cchokcha.workers.dev`) & GitHub Pages (`https://chakapat-cho.github.io/pdf-layer-studio/`) |
 
 ## Wiki Pages
 
