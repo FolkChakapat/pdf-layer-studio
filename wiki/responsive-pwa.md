@@ -1,0 +1,35 @@
+# Adaptive Multi-Platform Layout & PWA Support
+
+PDF Layer Studio runs on a **single URL** and adapts automatically across **Desktop**, **iPad / Tablet**, and **Mobile** viewports with full feature parity and **Add to Home Screen (PWA)** installability.
+
+## Platform Breakpoints & Layout Modes
+
+`js/app.js` (`initAdaptiveLayout()`) synchronizes `document.documentElement.dataset.layout` (`desktop` | `tablet` | `mobile`) with CSS media queries in `css/styles.css`:
+
+| Mode | Viewport Width | Workspace Layout |
+| :--- | :--- | :--- |
+| **Desktop** | `> 1080px` | Classic 3-pane studio: left Pages sidebar, center Toolstrip + Canvas + Statusbar, right split Properties (top) & Layers (bottom) sidebar with draggable pane resizers. |
+| **iPad / Tablet** | `768px – 1080px` | Full-width center canvas; left Pages sidebar and right Inspector/Layers sidebar convert into slide-over drawers toggled from the Topbar (`#btn-toggle-pages-drawer`, `#btn-toggle-inspector-drawer`). Right drawer switches full-height between `Properties` and `Layers` via segmented tabs. Secondary Topbar actions live in `#more-actions-sheet`. |
+| **Mobile** | `< 768px` | Full-screen canvas (`100dvh` + `env(safe-area-inset-*)`), compact Topbar (Add PDF, Undo/Redo, Zoom Fit, Export, More), horizontally scrollable thumb-reachable Toolstrip above a 4-tab Bottom Navigation Bar (`#mobile-bottom-nav`: Pages, Layers, Properties, More). Tapping tabs opens/switches Bottom Sheets docked directly above the bottom nav bar; Pages sheet uses a 2-column thumbnail grid. |
+
+## Touch Ergonomics & Canvas Gestures
+
+Implemented across `css/styles.css` (`@media (pointer: coarse)`) and `js/interactions.js`:
+
+- **Pinch-to-Zoom & 2-Finger Pan:** Multi-touch `touchstart`/`touchmove` handlers on `#canvas-viewport` anchor zoom around the pinch midpoint while guarding single-pointer stage tools (`isMultiTouchActive`).
+- **Single-Finger Empty Background Pan:** On touch devices with the `select` tool active, dragging empty page background smoothly pans the viewport while tapping deselects layers.
+- **Touch Double-Tap Inline Editing:** Tracks double-taps within 340 ms on unlocked text and shape layers to launch `startInlineTextEdit()` / `startInlineShapeTextEdit()`.
+- **Long-Press Context Menu:** Holding a layer for 520 ms dispatches `studio:open-context-menu` to open `#stage-context-menu` at the touch coordinates.
+- **Contextual Tool Options Bar (`#tool-options-bar`):** Houses quick settings for Highlight (`กรอบ/ปากกา`, color, eyedropper, tip width), Eraser (`ลบทั้งเส้น/ลบเฉพาะจุด`, brush size), and Draw/Pen (color, eyedropper, tip width). On Mobile it docks directly above `.toolstrip` so controls appear immediately without horizontal scrolling; on Desktop/Tablet it sits cleanly below `.toolstrip`.
+- **Floating Page Switcher Pill (`#adaptive-page-switcher`):** Appears at the top-center of the canvas viewport on Mobile and Tablet whenever pages exist, offering 1-tap `‹` / `›` page navigation and a center `หน้า X / Y` indicator that opens the Pages Drawer / Bottom Sheet.
+- **Floating Touch Selection Bar (`#touch-selection-bar`):** Appears when layer(s) are selected on Tablet/Mobile for 1-tap `Edit Text`, `Properties`, `Duplicate`, `Delete`, and `More (...)`.
+- **Enlarged Touch Hit Targets:** Resize handles, rotation knob, connector endpoints, and crop handles expand with invisible `::after` hit zones on coarse pointers; `pointercancel` cleanup prevents stuck drag listeners.
+- **Touch Page Reordering:** Up/Down (`↑`/`↓`) buttons appear inside `.page-card-actions` on touch/tablet/mobile viewports to reorder pages without HTML5 drag-and-drop.
+- **Smart Popover Positioning:** `#shapes-popover` and `#lines-popover` position dynamically (`position: fixed`), opening upward above the bottom Toolstrip on Mobile and downward on Tablet, clamped inside the viewport and layered above `#touch-selection-bar`.
+
+## PWA ("Add to Home Screen")
+
+- **`manifest.json`:** Standalone display mode (`display: "standalone"`), `#0f1117` background, `#161922` theme color, and SVG + PNG icons (`icons/icon.svg`, `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-maskable-512.png`).
+- **Apple / iOS Metadata (`index.html`):** `viewport-fit=cover`, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style="black-translucent"`, and `apple-touch-icon` (`icons/apple-touch-icon.png`).
+- **Service Worker (`sw.js`):** Network-first app-shell caching for fast updates, offline shell fallback, and browser PWA installability.
+- **Install Triggers (`initPwaSupport()` in `js/app.js`):** Captures `beforeinstallprompt` for native one-tap installation on Android/Chrome/Desktop (`#btn-install-app-topbar` and `#btn-more-install-app`), hides install buttons when already running in `standalone` mode, and opens an interactive 3-step Safari guide modal (`#ios-install-modal`) on iOS/iPadOS.

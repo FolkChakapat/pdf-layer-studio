@@ -1,10 +1,10 @@
 # PDF Layer Studio — Project Wiki
 
-This is the persistent knowledge base for **PDF Layer Studio**, a 100% client-side web application for merging PDF files and editing pages with Photoshop/Figma-style layers (text, images, shapes, connectors, highlights, smart whiteout, and freehand drawings).
+This is the persistent knowledge base for **PDF Layer Studio**, a 100% client-side web application for merging PDF files and editing pages with Photoshop/Figma-style layers (text, images, shapes, connectors, dual-mode highlights, freehand drawings, and a dual-mode pen/highlight eraser).
 
 ## Architecture Overview
 
-- **Runtime:** Pure static web app (`index.html`, `css/styles.css`, `js/*.js`) with zero build step and no Node.js runtime dependency.
+- **Runtime:** Pure static web app (`index.html`, `manifest.json`, `sw.js`, `css/styles.css`, `js/*.js`, `icons/*`) with zero build step, single-URL adaptive Desktop/iPad/Mobile layouts, PWA Add-to-Home-Screen support, and no Node.js runtime dependency.
 - **Core Browser Libraries (CDN):** `pdfjs-dist@3.11.174`, `pdf-lib@1.17.1`, `@pdf-lib/fontkit@1.1.1`, and Google Fonts for Thai & Latin typography.
 - **Local Development Server:** Python static server via `serve.py` (`python serve.py [port]`).
 
@@ -18,5 +18,6 @@ This is the persistent knowledge base for **PDF Layer Studio**, a 100% client-si
 
 ## Wiki Pages
 
+- [Adaptive Multi-Platform Layout & PWA Support](./responsive-pwa.md) — Single-URL Desktop/iPad/Mobile layouts, touch gestures, and PWA installation setup.
 - [CI/CD & Cloudflare Deployment](./ci-cd-deployment.md) — GitHub Actions workflow, `cloudflare.config.ts`, secrets, and branch deployment setup.
 - [Change Log](./log.md) — Chronological log of project infrastructure and feature updates.

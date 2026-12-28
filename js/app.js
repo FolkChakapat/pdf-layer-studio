@@ -4,6 +4,7 @@
 
 import {
   state,
+  SHAPE_TYPES,
   subscribe,
   getSelectedPage,
   getSelectedLayer,
@@ -20,6 +21,7 @@ import {
   pasteClipboardLayers,
   moveLayerOrder,
   moveLayerToExtreme,
+  selectPage,
   selectLayer,
   groupSelectedLayers,
   ungroupLayers,
@@ -27,6 +29,10 @@ import {
   deletePages,
   clearMultiPageSelection,
   setActiveTool,
+  setHighlightMode,
+  setEraserMode,
+  setAutoResetTool,
+  maybeResetToolAfterUse,
   setZoom,
   undo,
   redo,
@@ -35,7 +41,11 @@ import {
 import { importPdfFiles, createDemoPdfFile, exportMergedPdf } from './pdfEngine.js';
 import { saveProjectToFile, loadProjectFromFile, downloadBlob } from './projectIO.js';
 import { renderAll, renderPageGridModal } from './renderer.js';
-import { initCanvasInteractions } from './interactions.js';
+import {
+  initCanvasInteractions,
+  startInlineTextEdit,
+  startInlineShapeTextEdit,
+} from './interactions.js';
 import { startEyedropper } from './eyedropper.js';
 import {
   saveAutosaveSnapshot,
@@ -68,8 +78,10 @@ function fitPageToViewport() {
   const viewport = document.getElementById('canvas-viewport');
   if (!page || !viewport) return;
   const { width, height } = getEffectivePageSize(page);
-  const availW = Math.max(240, viewport.clientWidth - 96);
-  const availH = Math.max(240, viewport.clientHeight - 96);
+  const padX = window.innerWidth < 768 ? 24 : window.innerWidth <= 1080 ? 52 : 96;
+  const padY = window.innerWidth < 768 ? 36 : window.innerWidth <= 1080 ? 52 : 96;
+  const availW = Math.max(200, viewport.clientWidth - padX);
+  const availH = Math.max(200, viewport.clientHeight - padY);
   const best = Math.min(availW / width, availH / height, 1.35);
   setZoom(best);
 }
@@ -121,7 +133,7 @@ async function addImageFileToCurrentPage(file) {
       preserveAspect: true,
       borderRadius: 0,
     });
-    setActiveTool('select');
+    maybeResetToolAfterUse();
     showToast(`เพิ่มรูปภาพ "${file.name}" เป็น Layer แล้ว`, 'success');
   } catch (err) {
     console.error(err);
@@ -226,28 +238,144 @@ async function handleLoadDemo() {
   }
 }
 
-/* ==================== Export Modal (All Pages OR Selected Split) ==================== */
+/* ==================== Export Modal (All Pages, Selected Split, or Custom Range) ==================== */
 
 let exportScope = 'all';
+
+function parseCustomExportRange(rangeStr, totalPages) {
+  const raw = String(rangeStr || '').trim();
+  if (!raw) return { indices: [], invalidTokens: [], outOfRange: [], isEmpty: true };
+
+  const seen = new Set();
+  const indices = [];
+  const invalidTokens = [];
+  const outOfRange = [];
+
+  const parts = raw.split(',');
+  for (const part of parts) {
+    const token = part.trim();
+    if (!token) continue;
+    const rangeMatch = token.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (rangeMatch) {
+      const a = parseInt(rangeMatch[1], 10);
+      const b = parseInt(rangeMatch[2], 10);
+      if (a < 1 || b < 1 || a > totalPages || b > totalPages) {
+        outOfRange.push(token);
+      }
+      const step = a <= b ? 1 : -1;
+      for (let n = a; step > 0 ? n <= b : n >= b; n += step) {
+        if (n >= 1 && n <= totalPages && !seen.has(n - 1)) {
+          seen.add(n - 1);
+          indices.push(n - 1);
+        }
+      }
+    } else if (/^\d+$/.test(token)) {
+      const n = parseInt(token, 10);
+      if (n < 1 || n > totalPages) {
+        outOfRange.push(token);
+      } else if (!seen.has(n - 1)) {
+        seen.add(n - 1);
+        indices.push(n - 1);
+      }
+    } else {
+      invalidTokens.push(token);
+    }
+  }
+  return { indices, invalidTokens, outOfRange, isEmpty: false };
+}
+
+function resolveExportTargetPages() {
+  if (exportScope === 'selected') {
+    const selPages = state.pages.filter((p) => state.selectedPageIds.includes(p.id));
+    return { pages: selPages, valid: selPages.length > 0, hint: '', isError: false };
+  }
+  if (exportScope === 'custom') {
+    const inputEl = document.getElementById('export-custom-range');
+    const parsed = parseCustomExportRange(inputEl?.value || '', state.pages.length);
+    if (parsed.isEmpty) {
+      return {
+        pages: [],
+        valid: false,
+        hint: `ระบุเลขหน้าได้ตั้งแต่ 1 ถึง ${state.pages.length} เช่น 1,2,3 หรือ 1-${Math.min(5, state.pages.length)}`,
+        isError: false,
+      };
+    }
+    if (parsed.invalidTokens.length > 0) {
+      return {
+        pages: [],
+        valid: false,
+        hint: `รูปแบบไม่ถูกต้อง: "${parsed.invalidTokens.join(', ')}" — กรุณาใช้ตัวเลข คอมมา (,) หรือขีด (-) เช่น 1,2,3 หรือ 1-5`,
+        isError: true,
+      };
+    }
+    if (parsed.outOfRange.length > 0) {
+      return {
+        pages: [],
+        valid: false,
+        hint: `เลขหน้าเกินขอบเขตเอกสาร (มีทั้งหมด ${state.pages.length} หน้า): ${parsed.outOfRange.join(', ')}`,
+        isError: true,
+      };
+    }
+    const pages = parsed.indices.map((i) => state.pages[i]).filter(Boolean);
+    const previewNums = parsed.indices.map((i) => i + 1);
+    const previewText =
+      previewNums.length <= 12
+        ? previewNums.join(', ')
+        : `${previewNums.slice(0, 10).join(', ')} ... (+อีก ${previewNums.length - 10} หน้า)`;
+    return {
+      pages,
+      valid: pages.length > 0,
+      hint: `เลือกส่งออก ${pages.length} หน้า: หน้า ${previewText}`,
+      isError: false,
+    };
+  }
+  return { pages: state.pages, valid: state.pages.length > 0, hint: '', isError: false };
+}
 
 function updateExportModalSummary() {
   const summary = document.getElementById('export-summary');
   const btnAll = document.getElementById('btn-export-scope-all');
   const btnSel = document.getElementById('btn-export-scope-selected');
+  const btnCustom = document.getElementById('btn-export-scope-custom');
+  const customField = document.getElementById('export-custom-range-field');
+  const customHint = document.getElementById('export-custom-range-hint');
+  const btnConfirm = document.getElementById('btn-confirm-export');
   if (!summary) return;
 
   const selPages = state.pages.filter((p) => state.selectedPageIds.includes(p.id));
   if (btnAll) {
-    btnAll.textContent = `ทุกหน้า (${state.pages.length} หน้า)`;
+    btnAll.textContent = `ทุกหน้า (${state.pages.length})`;
     btnAll.classList.toggle('active', exportScope === 'all');
   }
   if (btnSel) {
-    btnSel.textContent = `เฉพาะหน้าที่เลือก (${selPages.length} หน้า)`;
+    btnSel.textContent = `ที่เลือก (${selPages.length})`;
     btnSel.disabled = selPages.length === 0;
     btnSel.classList.toggle('active', exportScope === 'selected');
   }
+  if (btnCustom) {
+    btnCustom.classList.toggle('active', exportScope === 'custom');
+  }
+  if (customField) {
+    customField.classList.toggle('hidden', exportScope !== 'custom');
+  }
 
-  const targetPages = exportScope === 'selected' && selPages.length > 0 ? selPages : state.pages;
+  const resolved = resolveExportTargetPages();
+  if (customHint && exportScope === 'custom') {
+    customHint.textContent = resolved.hint;
+    customHint.classList.toggle('is-error', resolved.isError);
+  }
+  if (btnConfirm) {
+    btnConfirm.disabled = !resolved.valid;
+  }
+
+  if (!resolved.valid) {
+    summary.textContent = exportScope === 'custom'
+      ? 'กรุณาระบุเลขหน้าที่ต้องการส่งออกให้ถูกต้องก่อนดาวน์โหลด'
+      : 'ไม่มีหน้าเอกสารที่เลือกสำหรับการส่งออก';
+    return;
+  }
+
+  const targetPages = resolved.pages;
   const totalLayers = targetPages.reduce((sum, p) => sum + p.layers.filter((l) => l.visible !== false).length, 0);
   const srcCount = new Set(targetPages.map((p) => p.sourceId).filter(Boolean)).size;
 
@@ -258,16 +386,18 @@ function openExportModal(initialScope = 'all') {
   if (state.pages.length === 0) return;
   const modal = document.getElementById('export-modal');
   const filenameInput = document.getElementById('export-filename');
+  const customInput = document.getElementById('export-custom-range');
   const progressWrap = document.getElementById('export-progress-wrap');
-  const btnConfirm = document.getElementById('btn-confirm-export');
 
   exportScope = initialScope === 'selected' && state.selectedPageIds.length > 0 ? 'selected' : 'all';
   if (filenameInput) {
     filenameInput.value = exportScope === 'selected' ? 'extracted-pages.pdf' : 'merged-document.pdf';
   }
-  updateExportModalSummary();
+  if (customInput && !customInput.value.trim()) {
+    customInput.placeholder = `เช่น 1,2,3 หรือ 1-${Math.min(5, state.pages.length)}`;
+  }
   progressWrap.classList.add('hidden');
-  btnConfirm.disabled = false;
+  updateExportModalSummary();
   modal.classList.remove('hidden');
 }
 
@@ -283,10 +413,16 @@ async function runExportPdf() {
   const progressText = document.getElementById('export-progress-text');
   const btnConfirm = document.getElementById('btn-confirm-export');
 
+  const resolved = resolveExportTargetPages();
+  if (!resolved.valid || resolved.pages.length === 0) {
+    showToast('กรุณาระบุเลขหน้าที่ต้องการส่งออกให้ถูกต้อง', 'error');
+    return;
+  }
+
   let filename = (filenameInput.value || 'merged-document.pdf').trim();
   if (!filename.toLowerCase().endsWith('.pdf')) filename += '.pdf';
   const dpiScale = parseInt(dpiRadio?.value || '3', 10);
-  const pageIds = exportScope === 'selected' && state.selectedPageIds.length > 0 ? [...state.selectedPageIds] : null;
+  const pageIds = exportScope === 'all' ? null : resolved.pages.map((p) => p.id);
 
   btnConfirm.disabled = true;
   progressWrap.classList.remove('hidden');
@@ -582,6 +718,20 @@ function initBindings() {
     document.getElementById('export-filename').value = 'extracted-pages.pdf';
     updateExportModalSummary();
   });
+  document.getElementById('btn-export-scope-custom')?.addEventListener('click', () => {
+    exportScope = 'custom';
+    document.getElementById('export-filename').value = 'extracted-pages.pdf';
+    const customInput = document.getElementById('export-custom-range');
+    if (customInput && !customInput.value.trim() && state.pages.length > 0) {
+      customInput.value = state.pages.length === 1 ? '1' : `1-${state.pages.length}`;
+    }
+    updateExportModalSummary();
+    customInput?.focus();
+    customInput?.select();
+  });
+  document.getElementById('export-custom-range')?.addEventListener('input', () => {
+    updateExportModalSummary();
+  });
   document.getElementById('btn-close-export-modal').addEventListener('click', closeExportModal);
   document.getElementById('btn-cancel-export').addEventListener('click', closeExportModal);
   document.getElementById('btn-confirm-export').addEventListener('click', runExportPdf);
@@ -595,6 +745,32 @@ function initBindings() {
   const closePopovers = () => {
     shapesPopover?.classList.add('hidden');
     linesPopover?.classList.add('hidden');
+  };
+
+  // Position tool popovers smartly on Tablet/Mobile so horizontal scroll never clips them
+  const positionToolPopover = (triggerBtn, popoverEl) => {
+    if (!triggerBtn || !popoverEl) return;
+    if (window.innerWidth > 1080) {
+      popoverEl.style.left = '';
+      popoverEl.style.top = '';
+      popoverEl.style.bottom = '';
+      popoverEl.style.transform = '';
+      return;
+    }
+    const rect = triggerBtn.getBoundingClientRect();
+    const popW = Math.min(popoverEl.offsetWidth || 240, window.innerWidth - 24);
+    const centerX = Math.max(12 + popW / 2, Math.min(window.innerWidth - 12 - popW / 2, rect.left + rect.width / 2));
+    popoverEl.style.left = `${centerX}px`;
+    popoverEl.style.transform = 'translateX(-50%)';
+    if (window.innerWidth < 768) {
+      // Mobile: toolstrip sits at the bottom, so popover opens cleanly upward
+      popoverEl.style.top = 'auto';
+      popoverEl.style.bottom = `${Math.max(12, window.innerHeight - rect.top + 8)}px`;
+    } else {
+      // Tablet: toolstrip sits at the top, so popover opens downward
+      popoverEl.style.bottom = 'auto';
+      popoverEl.style.top = `${rect.bottom + 8}px`;
+    }
   };
 
   const ensureAtLeastOnePage = () => {
@@ -620,9 +796,13 @@ function initBindings() {
   // Shapes dropdown menu
   document.getElementById('btn-shape-menu')?.addEventListener('click', (e) => {
     e.stopPropagation();
+    const trigger = e.currentTarget;
     const wasHidden = shapesPopover.classList.contains('hidden');
     closePopovers();
-    if (wasHidden) shapesPopover.classList.remove('hidden');
+    if (wasHidden) {
+      shapesPopover.classList.remove('hidden');
+      positionToolPopover(trigger, shapesPopover);
+    }
   });
 
   document.querySelectorAll('.shape-option[data-tool]').forEach((opt) => {
@@ -637,9 +817,13 @@ function initBindings() {
   // Lines / Arrows dropdown menu
   document.getElementById('btn-line-menu')?.addEventListener('click', (e) => {
     e.stopPropagation();
+    const trigger = e.currentTarget;
     const wasHidden = linesPopover.classList.contains('hidden');
     closePopovers();
-    if (wasHidden) linesPopover.classList.remove('hidden');
+    if (wasHidden) {
+      linesPopover.classList.remove('hidden');
+      positionToolPopover(trigger, linesPopover);
+    }
   });
 
   document.querySelectorAll('.line-option[data-tool]').forEach((opt) => {
@@ -678,6 +862,41 @@ function initBindings() {
     clearMultiPageSelection();
   });
 
+  // Quick highlight options (shape/pen mode + color + eyedropper + tip size)
+  const hlColor = document.getElementById('quick-hl-color');
+  const hlWidth = document.getElementById('quick-hl-width');
+  const hlWidthVal = document.getElementById('quick-hl-width-val');
+  document.getElementById('btn-hl-mode-shape')?.addEventListener('click', () => setHighlightMode('shape'));
+  document.getElementById('btn-hl-mode-pen')?.addEventListener('click', () => setHighlightMode('pen'));
+  hlColor?.addEventListener('input', () => {
+    state.highlightSettings.color = hlColor.value;
+  });
+  document.getElementById('btn-quick-hl-eyedropper')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    startEyedropper({
+      triggerBtn: e.currentTarget,
+      onPick: (hex) => {
+        if (hlColor) hlColor.value = hex;
+        state.highlightSettings.color = hex;
+        showToast(`ดูดสีไฮไลต์ ${hex} แล้ว`);
+      },
+    });
+  });
+  hlWidth?.addEventListener('input', () => {
+    state.highlightSettings.strokeWidth = parseInt(hlWidth.value, 10) || 18;
+    if (hlWidthVal) hlWidthVal.textContent = `${state.highlightSettings.strokeWidth}px`;
+  });
+
+  // Quick eraser options (whole stroke vs partial + brush size)
+  const eraserSize = document.getElementById('quick-eraser-size');
+  const eraserSizeVal = document.getElementById('quick-eraser-size-val');
+  document.getElementById('btn-eraser-mode-stroke')?.addEventListener('click', () => setEraserMode('stroke'));
+  document.getElementById('btn-eraser-mode-partial')?.addEventListener('click', () => setEraserMode('partial'));
+  eraserSize?.addEventListener('input', () => {
+    state.eraserSettings.size = parseInt(eraserSize.value, 10) || 16;
+    if (eraserSizeVal) eraserSizeVal.textContent = `${state.eraserSettings.size}px`;
+  });
+
   // Quick draw options + eyedropper
   const drawColor = document.getElementById('quick-draw-color');
   const drawWidth = document.getElementById('quick-draw-width');
@@ -700,6 +919,20 @@ function initBindings() {
     state.drawSettings.strokeWidth = parseInt(drawWidth.value, 10) || 3;
     drawWidthVal.textContent = `${state.drawSettings.strokeWidth}px`;
   });
+
+  // Sticky Tool vs Auto-Reset Toggle (Toolstrip + More Sheet)
+  const toggleToolLockMode = () => {
+    const nextAutoReset = !state.autoResetTool;
+    setAutoResetTool(nextAutoReset);
+    showToast(
+      nextAutoReset
+        ? 'เปิดโหมดสลับกลับไป "เลือก" อัตโนมัติหลังใช้งาน'
+        : 'เปิดโหมดค้างเครื่องมือไว้ (สลับกลับด้วยตนเอง)',
+      'info'
+    );
+  };
+  document.getElementById('btn-tool-lock-mode')?.addEventListener('click', toggleToolLockMode);
+  document.getElementById('btn-more-tool-lock')?.addEventListener('click', toggleToolLockMode);
 
   // Image file input
   inputImage.addEventListener('change', async () => {
@@ -1037,9 +1270,9 @@ function initBindings() {
       } else if (code === 'KeyH') {
         ensureAtLeastOnePage();
         setActiveTool('highlight');
-      } else if (code === 'KeyW') {
+      } else if (code === 'KeyE') {
         ensureAtLeastOnePage();
-        setActiveTool('whiteout');
+        setActiveTool('eraser');
       } else if (code === 'KeyP') {
         ensureAtLeastOnePage();
         setActiveTool('draw');
@@ -1192,12 +1425,11 @@ function initContextMenu() {
 
   const hideMenu = () => menu.classList.add('hidden');
 
-  stage.addEventListener('contextmenu', (e) => {
+  const openMenuAt = (clientX, clientY, targetNode = null) => {
     const page = getSelectedPage();
     if (!page) return;
-    e.preventDefault();
 
-    const layerNode = e.target.closest('.stage-layer');
+    const layerNode = targetNode?.closest ? targetNode.closest('.stage-layer') : null;
     if (layerNode) {
       const lid = layerNode.dataset.layerId;
       if (!state.selectedLayerIds.includes(lid)) {
@@ -1230,10 +1462,24 @@ function initContextMenu() {
     menu.classList.remove('hidden');
     const mw = menu.offsetWidth || 210;
     const mh = menu.offsetHeight || 320;
-    const left = Math.min(window.innerWidth - mw - 8, e.clientX);
-    const top = Math.min(window.innerHeight - mh - 8, e.clientY);
+    const left = Math.min(window.innerWidth - mw - 8, clientX);
+    const top = Math.min(window.innerHeight - mh - 8, clientY);
     menu.style.left = `${Math.max(8, left)}px`;
     menu.style.top = `${Math.max(8, top)}px`;
+  };
+
+  stage.addEventListener('contextmenu', (e) => {
+    const page = getSelectedPage();
+    if (!page) return;
+    e.preventDefault();
+    openMenuAt(e.clientX, e.clientY, e.target);
+  });
+
+  window.addEventListener('studio:open-context-menu', (e) => {
+    const { clientX, clientY } = e.detail || {};
+    if (typeof clientX === 'number' && typeof clientY === 'number') {
+      openMenuAt(clientX, clientY, null);
+    }
   });
 
   menu.addEventListener('click', (e) => {
@@ -1417,6 +1663,310 @@ function initPageGridOrganizer() {
   });
 }
 
+/* ==================== Adaptive Multi-Platform Layout (Desktop / iPad / Mobile) ==================== */
+
+function initAdaptiveLayout() {
+  const sidebarLeft = document.getElementById('sidebar-left');
+  const sidebarRight = document.getElementById('sidebar-right');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const moreSheet = document.getElementById('more-actions-sheet');
+  const btnPagesDrawer = document.getElementById('btn-toggle-pages-drawer');
+  const btnInspectorDrawer = document.getElementById('btn-toggle-inspector-drawer');
+  const btnMoreMenu = document.getElementById('btn-more-menu');
+  const mobileNavBtns = document.querySelectorAll('.mobile-nav-btn[data-mobile-sheet]');
+  const rightTabBtns = document.querySelectorAll('.right-drawer-tabs [data-right-tab]');
+
+  let activePanel = null; // null | 'pages' | 'layers' | 'properties' | 'more'
+
+  const getLayoutMode = () => {
+    if (window.innerWidth < 768) return 'mobile';
+    if (window.innerWidth <= 1080) return 'tablet';
+    return 'desktop';
+  };
+
+  const setRightDrawerTab = (tab) => {
+    if (!sidebarRight) return;
+    sidebarRight.dataset.activeTab = tab;
+    rightTabBtns.forEach((b) => b.classList.toggle('active', b.dataset.rightTab === tab));
+  };
+
+  const syncPanelVisuals = () => {
+    const isAdaptive = getLayoutMode() !== 'desktop';
+    const openLeft = isAdaptive && activePanel === 'pages';
+    const openRight = isAdaptive && (activePanel === 'layers' || activePanel === 'properties');
+    const openMore = isAdaptive && activePanel === 'more';
+
+    sidebarLeft?.classList.toggle('drawer-open', openLeft);
+    sidebarRight?.classList.toggle('drawer-open', openRight);
+    moreSheet?.classList.toggle('hidden', !openMore);
+    backdrop?.classList.toggle('hidden', !(openLeft || openRight || openMore));
+
+    btnPagesDrawer?.classList.toggle('active', openLeft);
+    btnInspectorDrawer?.classList.toggle('active', openRight);
+    btnMoreMenu?.setAttribute('aria-expanded', String(openMore));
+
+    mobileNavBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mobileSheet === activePanel);
+    });
+  };
+
+  const closeAllPanels = () => {
+    activePanel = null;
+    syncPanelVisuals();
+  };
+
+  const openPanel = (panel) => {
+    if (getLayoutMode() === 'desktop') return;
+    if (activePanel === panel) {
+      closeAllPanels();
+      return;
+    }
+    if (panel === 'layers' || panel === 'properties') {
+      setRightDrawerTab(panel);
+    }
+    activePanel = panel;
+    syncPanelVisuals();
+  };
+
+  const syncLayoutAttribute = () => {
+    const mode = getLayoutMode();
+    const prev = document.documentElement.dataset.layout;
+    document.documentElement.dataset.layout = mode;
+    if (mode === 'desktop' && activePanel) {
+      closeAllPanels();
+    } else if (prev && prev !== mode) {
+      syncPanelVisuals();
+      if (state.pages.length > 0) {
+        setTimeout(fitPageToViewport, 60);
+      }
+    }
+  };
+  syncLayoutAttribute();
+  window.addEventListener('resize', syncLayoutAttribute);
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => {
+      syncLayoutAttribute();
+      if (state.pages.length > 0) fitPageToViewport();
+    }, 180);
+  });
+
+  // Tablet Topbar Drawer buttons
+  btnPagesDrawer?.addEventListener('click', () => openPanel('pages'));
+  btnInspectorDrawer?.addEventListener('click', () => {
+    const currentTab = sidebarRight?.dataset.activeTab || 'properties';
+    openPanel(currentTab === 'layers' ? 'layers' : 'properties');
+  });
+  btnMoreMenu?.addEventListener('click', () => openPanel('more'));
+
+  // Mobile Bottom Navigation buttons
+  mobileNavBtns.forEach((btn) => {
+    btn.addEventListener('click', () => openPanel(btn.dataset.mobileSheet));
+  });
+
+  // Right Drawer Segmented Tabs (Properties / Layers)
+  rightTabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.rightTab;
+      setRightDrawerTab(tab);
+      if (activePanel === 'layers' || activePanel === 'properties') {
+        activePanel = tab;
+        syncPanelVisuals();
+      }
+    });
+  });
+
+  // Close buttons & backdrop
+  backdrop?.addEventListener('click', closeAllPanels);
+  document.getElementById('btn-close-left-drawer')?.addEventListener('click', closeAllPanels);
+  document.getElementById('btn-close-right-drawer')?.addEventListener('click', closeAllPanels);
+  document.getElementById('btn-close-more-sheet')?.addEventListener('click', closeAllPanels);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && activePanel) closeAllPanels();
+  });
+
+  // Swipe-down gesture on mobile sheet handle bar to dismiss smoothly
+  document.querySelectorAll('.sheet-handle-bar').forEach((handle) => {
+    let startY = 0;
+    handle.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) startY = e.touches[0].clientY;
+    }, { passive: true });
+    handle.addEventListener('touchend', (e) => {
+      const endY = e.changedTouches?.[0]?.clientY ?? startY;
+      if (endY - startY > 42) closeAllPanels();
+    }, { passive: true });
+  });
+
+  // On Mobile, tapping a page thumbnail closes the Pages sheet so user sees the page immediately
+  document.getElementById('pages-list')?.addEventListener('click', (e) => {
+    if (getLayoutMode() !== 'mobile') return;
+    if (e.target.closest('button')) return;
+    if (e.target.closest('.page-card')) {
+      setTimeout(closeAllPanels, 80);
+    }
+  });
+
+  // Wire More Actions Sheet controls to existing top-level actions
+  moreSheet?.querySelectorAll('[data-close-more="true"]').forEach((el) => {
+    el.addEventListener('click', closeAllPanels);
+  });
+  document.getElementById('btn-more-add-blank')?.addEventListener('click', () => {
+    closeAllPanels();
+    document.getElementById('btn-add-blank')?.click();
+  });
+  document.getElementById('btn-more-demo')?.addEventListener('click', () => {
+    closeAllPanels();
+    handleLoadDemo();
+  });
+  document.getElementById('btn-more-page-grid')?.addEventListener('click', () => {
+    closeAllPanels();
+    document.getElementById('btn-expand-pages')?.click();
+  });
+  document.getElementById('btn-more-batch')?.addEventListener('click', () => {
+    closeAllPanels();
+    document.getElementById('btn-batch-overlay')?.click();
+  });
+  document.getElementById('btn-more-save-project')?.addEventListener('click', () => {
+    closeAllPanels();
+    document.getElementById('btn-save-project')?.click();
+  });
+  document.getElementById('btn-more-zoom-in')?.addEventListener('click', () => setZoom(state.zoom + 0.15));
+  document.getElementById('btn-more-zoom-out')?.addEventListener('click', () => setZoom(state.zoom - 0.15));
+  document.getElementById('btn-more-zoom-fit')?.addEventListener('click', () => {
+    fitPageToViewport();
+    closeAllPanels();
+  });
+
+  // Floating Page Switcher Pill (Prev / Page Indicator -> Pages Sheet / Next)
+  const stepPage = (delta) => {
+    const cur = getSelectedPage();
+    if (!cur || state.pages.length < 2) return;
+    const idx = state.pages.findIndex((p) => p.id === cur.id);
+    const nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < state.pages.length) {
+      selectPage(state.pages[nextIdx].id);
+      const vp = document.getElementById('canvas-viewport');
+      if (vp) vp.scrollTop = 0;
+    }
+  };
+  document.getElementById('btn-page-prev')?.addEventListener('click', () => stepPage(-1));
+  document.getElementById('btn-page-next')?.addEventListener('click', () => stepPage(1));
+  document.getElementById('btn-page-indicator')?.addEventListener('click', () => openPanel('pages'));
+
+  // Wire Floating Touch Quick-Action Bar (Mobile / Tablet)
+  document.getElementById('btn-touch-edit-text')?.addEventListener('click', () => {
+    const layer = getSelectedLayer();
+    if (!layer || layer.locked) return;
+    if (layer.type === 'text') startInlineTextEdit(layer.id);
+    else if (SHAPE_TYPES.includes(layer.type)) startInlineShapeTextEdit(layer.id);
+  });
+  document.getElementById('btn-touch-props')?.addEventListener('click', () => {
+    openPanel('properties');
+  });
+  document.getElementById('btn-touch-dup')?.addEventListener('click', () => {
+    const page = getSelectedPage();
+    if (page && (state.selectedLayerIds.length || state.selectedLayerId)) {
+      duplicateSelectedLayers(page.id);
+      showToast('ทำซ้ำ Layer แล้ว');
+    }
+  });
+  document.getElementById('btn-touch-del')?.addEventListener('click', () => {
+    const page = getSelectedPage();
+    if (page && state.selectedLayerIds.length) {
+      const unlocked = getSelectedLayers().filter((l) => !l.locked).map((l) => l.id);
+      if (unlocked.length) deleteLayers(page.id, unlocked);
+    }
+  });
+  document.getElementById('btn-touch-ctx')?.addEventListener('click', (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    window.dispatchEvent(
+      new CustomEvent('studio:open-context-menu', {
+        detail: { clientX: rect.left, clientY: Math.max(12, rect.top - 260) },
+      })
+    );
+  });
+}
+
+/* ==================== PWA Registration & Add to Home Screen ==================== */
+
+function initPwaSupport() {
+  // 1. Register Service Worker for installability & offline shell
+  if (
+    'serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+  ) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  const btnInstallTopbar = document.getElementById('btn-install-app-topbar');
+  const btnInstallMore = document.getElementById('btn-more-install-app');
+  const iosModal = document.getElementById('ios-install-modal');
+  const btnCloseIos = document.getElementById('btn-close-ios-install');
+  const btnOkIos = document.getElementById('btn-ok-ios-install');
+
+  let deferredInstallPrompt = null;
+
+  const isStandalone = () =>
+    window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+  const isIosDevice = () =>
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  if (isStandalone()) {
+    btnInstallTopbar?.classList.add('hidden');
+    btnInstallMore?.classList.add('hidden');
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (!isStandalone()) {
+      btnInstallTopbar?.classList.remove('hidden');
+      btnInstallMore?.classList.remove('hidden');
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    btnInstallTopbar?.classList.add('hidden');
+    btnInstallMore?.classList.add('hidden');
+    showToast('ติดตั้ง PDF Layer Studio ลงหน้าจอโฮมเรียบร้อยแล้ว!', 'success');
+  });
+
+  const triggerInstall = async () => {
+    if (isStandalone()) {
+      showToast('แอปถูกติดตั้งบนหน้าจอโฮมแล้ว');
+      return;
+    }
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      try {
+        await deferredInstallPrompt.userChoice;
+      } catch (_) {}
+      deferredInstallPrompt = null;
+      return;
+    }
+    if (isIosDevice()) {
+      iosModal?.classList.remove('hidden');
+      return;
+    }
+    showToast('เปิดเมนูเบราว์เซอร์แล้วเลือก "เพิ่มลงหน้าจอโฮม" หรือ "Install App" ได้เลยครับ');
+  };
+
+  btnInstallTopbar?.addEventListener('click', triggerInstall);
+  btnInstallMore?.addEventListener('click', () => {
+    document.getElementById('btn-close-more-sheet')?.click();
+    triggerInstall();
+  });
+
+  const closeIosModal = () => iosModal?.classList.add('hidden');
+  btnCloseIos?.addEventListener('click', closeIosModal);
+  btnOkIos?.addEventListener('click', closeIosModal);
+  iosModal?.addEventListener('click', (e) => {
+    if (e.target === iosModal) closeIosModal();
+  });
+}
+
 /* ==================== Bootstrap ==================== */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1430,6 +1980,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initContextMenu();
   initPanelResizers();
   initCanvasInteractions();
+  initAdaptiveLayout();
+  initPwaSupport();
   initAutosaveRecovery();
   renderAll('init');
 });

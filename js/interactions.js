@@ -13,8 +13,10 @@ import {
   state,
   SHAPE_TYPES,
   LINE_TYPES,
+  createId,
   getSelectedPage,
   getSelectedLayers,
+  getDrawLayerStrokes,
   getEffectivePageSize,
   getLayerAnchorPoint,
   syncConnectorBounds,
@@ -24,6 +26,8 @@ import {
   addLayer,
   updateLayer,
   setActiveTool,
+  maybeResetToolAfterUse,
+  setZoom,
   pushHistory,
   notify,
 } from './state.js';
@@ -675,6 +679,8 @@ function updateAllConnectorNodesLive(stageEl, page) {
 
 /* ==================== Inline Text Editing ==================== */
 
+let inlineEditFinishedAt = 0;
+
 export function startInlineTextEdit(layerId) {
   const page = getSelectedPage();
   if (!page) return;
@@ -706,6 +712,7 @@ export function startInlineTextEdit(layerId) {
   const finish = (cancel = false) => {
     if (finished) return;
     finished = true;
+    inlineEditFinishedAt = Date.now();
     innerEl.contentEditable = 'false';
     node.classList.remove('editing-text');
     const newText = cancel ? originalText : innerEl.innerText.replace(/\r\n/g, '\n');
@@ -766,6 +773,7 @@ export function startInlineShapeTextEdit(layerId) {
   const finish = (cancel = false) => {
     if (finished) return;
     finished = true;
+    inlineEditFinishedAt = Date.now();
     innerEl.contentEditable = 'false';
     node.classList.remove('editing-shape-text');
     const newLabel = cancel ? originalLabel : innerEl.innerText.replace(/\r\n/g, '\n');
@@ -846,6 +854,92 @@ export function initCanvasInteractions() {
 
   // Spacebar Hand Pan state
   let spacePanning = false;
+  let isMultiTouchActive = false;
+  let multiTouchCooldownTimer = null;
+  let lastTapInfo = { layerId: null, time: 0, x: 0, y: 0 };
+
+  // Two-Finger Pinch-to-Zoom & 2-Finger Pan on Canvas Viewport (iPad / Mobile)
+  if (viewport) {
+    let pinchState = null;
+    let pinchRaf = 0;
+    let pendingPinchZoom = null;
+
+    const getTouchMetrics = (t1, t2) => ({
+      dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
+      midX: (t1.clientX + t2.clientX) / 2,
+      midY: (t1.clientY + t2.clientY) / 2,
+    });
+
+    viewport.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length >= 2) {
+          e.preventDefault();
+          clearTimeout(multiTouchCooldownTimer);
+          isMultiTouchActive = true;
+          const m = getTouchMetrics(e.touches[0], e.touches[1]);
+          const vpRect = viewport.getBoundingClientRect();
+          pinchState = {
+            startDist: Math.max(12, m.dist),
+            startZoom: state.zoom,
+            lastMidX: m.midX,
+            lastMidY: m.midY,
+            anchorRelX: (viewport.scrollLeft + (m.midX - vpRect.left)) / Math.max(0.01, state.zoom),
+            anchorRelY: (viewport.scrollTop + (m.midY - vpRect.top)) / Math.max(0.01, state.zoom),
+          };
+        }
+      },
+      { passive: false }
+    );
+
+    viewport.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length >= 2 && pinchState) {
+          e.preventDefault();
+          const m = getTouchMetrics(e.touches[0], e.touches[1]);
+          const ratio = m.dist / pinchState.startDist;
+          const nextZoom = Math.max(0.25, Math.min(3.0, Math.round(pinchState.startZoom * ratio * 100) / 100));
+          const midX = m.midX;
+          const midY = m.midY;
+          pinchState.lastMidX = midX;
+          pinchState.lastMidY = midY;
+
+          pendingPinchZoom = { nextZoom, midX, midY };
+          if (!pinchRaf) {
+            pinchRaf = requestAnimationFrame(() => {
+              pinchRaf = 0;
+              if (!pendingPinchZoom || !pinchState) return;
+              const { nextZoom: z, midX: mx, midY: my } = pendingPinchZoom;
+              pendingPinchZoom = null;
+              const vpRect = viewport.getBoundingClientRect();
+              if (Math.abs(z - state.zoom) >= 0.01) {
+                setZoom(z);
+              }
+              viewport.scrollLeft = Math.max(0, pinchState.anchorRelX * state.zoom - (mx - vpRect.left));
+              viewport.scrollTop = Math.max(0, pinchState.anchorRelY * state.zoom - (my - vpRect.top));
+            });
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    const endPinch = (e) => {
+      if (e.touches.length < 2) {
+        pinchState = null;
+      }
+      if (e.touches.length === 0 && isMultiTouchActive) {
+        clearTimeout(multiTouchCooldownTimer);
+        multiTouchCooldownTimer = setTimeout(() => {
+          isMultiTouchActive = false;
+        }, 90);
+      }
+    };
+    viewport.addEventListener('touchend', endPinch, { passive: true });
+    viewport.addEventListener('touchcancel', endPinch, { passive: true });
+  }
+
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || e.repeat) return;
     const el = document.activeElement;
@@ -891,8 +985,28 @@ export function initCanvasInteractions() {
     window.addEventListener('pointerup', onUp);
   }, true);
 
-  // Show anchor ports on hover when line/arrow tool is active
+  // Show anchor ports on hover when line/arrow tool is active, or live eraser brush circle when eraser is active
+  const updateEraserCursorVisual = (e) => {
+    const cursorEl = document.getElementById('eraser-cursor');
+    if (!cursorEl) return;
+    if (state.activeTool !== 'eraser') {
+      cursorEl.classList.add('hidden');
+      return;
+    }
+    const pt = getPageCoordsFromPointer(e, stage);
+    const pxSize = Math.max(8, (state.eraserSettings.size || 16) * state.zoom);
+    cursorEl.style.left = `${pt.x * state.zoom}px`;
+    cursorEl.style.top = `${pt.y * state.zoom}px`;
+    cursorEl.style.width = `${pxSize}px`;
+    cursorEl.style.height = `${pxSize}px`;
+    cursorEl.classList.toggle('mode-partial', state.eraserSettings.mode === 'partial');
+    cursorEl.classList.remove('hidden');
+  };
+
   stage.addEventListener('pointermove', (e) => {
+    if (state.activeTool === 'eraser') {
+      updateEraserCursorVisual(e);
+    }
     if (e.buttons !== 0) return;
     const page = getSelectedPage();
     if (!page || !LINE_TYPES.includes(state.activeTool)) {
@@ -907,6 +1021,7 @@ export function initCanvasInteractions() {
   stage.addEventListener('pointerleave', (e) => {
     if (e.buttons === 0) {
       hideAnchorPortsOverlay();
+      document.getElementById('eraser-cursor')?.classList.add('hidden');
     }
   });
 
@@ -930,11 +1045,21 @@ export function initCanvasInteractions() {
   });
 
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || spacePanning) return;
+    if (e.button !== 0 || spacePanning || isMultiTouchActive || !e.isPrimary) return;
     const page = getSelectedPage();
     if (!page) return;
 
     if (e.target.closest('.stage-layer.editing-text, .stage-layer.editing-shape-text')) {
+      return;
+    }
+
+    // If an inline text/shape editor is currently open, clicking outside should only commit that edit
+    // instead of immediately spawning a new layer when sticky-tool mode is active.
+    const activeInlineEditor = stage.querySelector('.stage-layer.editing-text, .stage-layer.editing-shape-text');
+    if (activeInlineEditor) {
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
       return;
     }
 
@@ -947,6 +1072,7 @@ export function initCanvasInteractions() {
 
     // 1. Text creation
     if (tool === 'text') {
+      if (Date.now() - inlineEditFinishedAt < 180) return;
       e.preventDefault();
       const pt = getPageCoordsFromPointer(e, stage);
       const { width: pageW, height: pageH } = getEffectivePageSize(page);
@@ -970,31 +1096,50 @@ export function initCanvasInteractions() {
         lineHeight: 1.35,
         padding: 6,
       });
-      setActiveTool('select');
+      maybeResetToolAfterUse();
       if (layer) {
         setTimeout(() => startInlineTextEdit(layer.id), 30);
       }
       return;
     }
 
-    // 2. All 9 Shapes + Highlight + Smart Whiteout creation
-    if (SHAPE_TYPES.includes(tool) || tool === 'highlight' || tool === 'whiteout') {
+    // 2. Highlight tool: supports both Shape (box) mode and Pen (freehand highlighter) mode
+    if (tool === 'highlight') {
+      e.preventDefault();
+      if (state.highlightSettings.mode === 'pen') {
+        handleFreehandDrawGesture(e, stage, previewSvg, page, { isHighlighter: true });
+      } else {
+        handleShapeDrawGesture(e, stage, previewSvg, page, 'highlight');
+      }
+      return;
+    }
+
+    // 3. Eraser tool: erases ONLY pen strokes & highlights (whole-stroke default OR partial-point mode)
+    if (tool === 'eraser') {
+      e.preventDefault();
+      updateEraserCursorVisual(e);
+      handleEraserGesture(e, stage, page, updateEraserCursorVisual);
+      return;
+    }
+
+    // 4. All 9 Shapes creation
+    if (SHAPE_TYPES.includes(tool)) {
       e.preventDefault();
       handleShapeDrawGesture(e, stage, previewSvg, page, tool);
       return;
     }
 
-    // 3. Lines & Smart Arrow Connectors creation
+    // 4. Lines & Smart Arrow Connectors creation
     if (LINE_TYPES.includes(tool)) {
       e.preventDefault();
       handleConnectorDrawGesture(e, stage, previewSvg, page, tool);
       return;
     }
 
-    // 4. Freehand / Signature drawing
+    // 5. Freehand / Signature drawing
     if (tool === 'draw') {
       e.preventDefault();
-      handleFreehandDrawGesture(e, stage, previewSvg, page);
+      handleFreehandDrawGesture(e, stage, previewSvg, page, { isHighlighter: false });
       return;
     }
 
@@ -1018,12 +1163,34 @@ export function initCanvasInteractions() {
       return;
     }
 
-    // 6. Select & Move Layer (supports Ctrl multi-select & Group move!)
+    // 6. Select & Move Layer (supports Ctrl multi-select, Group move, touch double-tap & long-press!)
     if (layerNode) {
       e.preventDefault();
       const layerId = layerNode.dataset.layerId;
       const layer = page.layers.find((l) => l.id === layerId);
       if (!layer) return;
+
+      // Touch double-tap detection for inline text / shape label editing
+      if (e.pointerType === 'touch') {
+        const now = Date.now();
+        const sameLayer = lastTapInfo.layerId === layerId;
+        const closeInTime = now - lastTapInfo.time < 340;
+        const closeInSpace = Math.hypot(e.clientX - lastTapInfo.x, e.clientY - lastTapInfo.y) < 28;
+        if (sameLayer && closeInTime && closeInSpace && !layer.locked) {
+          lastTapInfo = { layerId: null, time: 0, x: 0, y: 0 };
+          if (layer.type === 'text') {
+            selectLayer(layerId, { expandGroup: false });
+            startInlineTextEdit(layerId);
+            return;
+          }
+          if (SHAPE_TYPES.includes(layer.type)) {
+            selectLayer(layerId, { expandGroup: false });
+            startInlineShapeTextEdit(layerId);
+            return;
+          }
+        }
+        lastTapInfo = { layerId, time: now, x: e.clientX, y: e.clientY };
+      }
 
       const isCtrl = e.ctrlKey || e.metaKey;
       const alreadyInMulti = state.selectedLayerIds.includes(layerId);
@@ -1042,15 +1209,97 @@ export function initCanvasInteractions() {
 
       const movingLayers = getSelectedLayers().filter((l) => !l.locked);
       if (movingLayers.length > 0) {
-        handleMoveGesture(e, stage, page, layer, movingLayers);
+        handleMoveGesture(e, stage, page, layer, movingLayers, () => isMultiTouchActive);
+      } else if (e.pointerType === 'touch') {
+        // Still allow long-press context menu on locked layers so user can unlock via menu
+        startTouchLongPressTimer(e);
       }
       return;
     }
 
-    // Clicked empty background -> start Marquee Box Selection (or deselect on simple click)
+    // Clicked empty background -> on Touch devices, single-finger drag pans viewport (tap deselects);
+    // on Mouse/Pen, drag performs Marquee Box Selection.
+    if (e.pointerType === 'touch' && viewport) {
+      e.preventDefault();
+      handleTouchBackgroundPanOrDeselect(e, viewport, () => isMultiTouchActive);
+      return;
+    }
+
     e.preventDefault();
     handleMarqueeSelectGesture(e, stage, page);
   });
+}
+
+function startTouchLongPressTimer(startEvt) {
+  let cancelled = false;
+  const startX = startEvt.clientX;
+  const startY = startEvt.clientY;
+  const timer = setTimeout(() => {
+    if (cancelled) return;
+    cleanup();
+    window.dispatchEvent(
+      new CustomEvent('studio:open-context-menu', {
+        detail: { clientX: startX, clientY: startY },
+      })
+    );
+  }, 520);
+
+  const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 9) {
+      cancelled = true;
+      cleanup();
+    }
+  };
+  const cleanup = () => {
+    clearTimeout(timer);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', cleanup);
+    window.removeEventListener('pointercancel', cleanup);
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', cleanup);
+  window.addEventListener('pointercancel', cleanup);
+}
+
+function handleTouchBackgroundPanOrDeselect(startEvt, viewport, isMultiTouchFn) {
+  const startX = startEvt.clientX;
+  const startY = startEvt.clientY;
+  const startScrollL = viewport.scrollLeft;
+  const startScrollT = viewport.scrollTop;
+  let dragged = false;
+
+  const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    if (isMultiTouchFn && isMultiTouchFn()) {
+      cleanup();
+      return;
+    }
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!dragged && Math.hypot(dx, dy) < 6) return;
+    dragged = true;
+    viewport.scrollLeft = startScrollL - dx;
+    viewport.scrollTop = startScrollT - dy;
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', cleanup);
+  };
+
+  const onUp = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    cleanup();
+    if (!dragged && !(isMultiTouchFn && isMultiTouchFn())) {
+      selectLayer(null);
+    }
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', cleanup);
 }
 
 /* ==================== Marquee / Box Selection Gesture ==================== */
@@ -1122,7 +1371,7 @@ function handleMarqueeSelectGesture(startEvt, stageEl, page) {
 
 /* ==================== Move Gesture (Single, Multi-Select, or Group) ==================== */
 
-function handleMoveGesture(startEvt, stageEl, page, anchorLayer, movingLayers) {
+function handleMoveGesture(startEvt, stageEl, page, anchorLayer, movingLayers, isMultiTouchFn = null) {
   const startPt = getPageCoordsFromPointer(startEvt, stageEl);
   const movingIdSet = new Set(movingLayers.map((l) => l.id));
 
@@ -1137,14 +1386,37 @@ function handleMoveGesture(startEvt, stageEl, page, anchorLayer, movingLayers) {
 
   const nonLineMoving = movingLayers.filter((l) => l.type !== 'line');
   let moved = false;
+  let longPressTriggered = false;
+  let longPressTimer = null;
+
+  if (startEvt.pointerType === 'touch') {
+    longPressTimer = setTimeout(() => {
+      if (moved || (isMultiTouchFn && isMultiTouchFn())) return;
+      longPressTriggered = true;
+      cleanupListeners();
+      window.dispatchEvent(
+        new CustomEvent('studio:open-context-menu', {
+          detail: { clientX: startEvt.clientX, clientY: startEvt.clientY },
+        })
+      );
+    }, 520);
+  }
 
   const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId || longPressTriggered) return;
+    if (isMultiTouchFn && isMultiTouchFn()) {
+      cleanupListeners();
+      clearSmartGuides();
+      return;
+    }
     const curPt = getPageCoordsFromPointer(e, stageEl);
     let dx = curPt.x - startPt.x;
     let dy = curPt.y - startPt.y;
 
-    if (!moved && Math.hypot(dx, dy) < 2) return;
+    const threshold = startEvt.pointerType === 'touch' ? 4 : 2;
+    if (!moved && Math.hypot(dx, dy) < threshold) return;
     if (!moved) {
+      clearTimeout(longPressTimer);
       pushHistory();
       moved = true;
     }
@@ -1201,9 +1473,22 @@ function handleMoveGesture(startEvt, stageEl, page, anchorLayer, movingLayers) {
     syncGeometryInputsLive(anchorLayer);
   };
 
-  const onUp = () => {
+  const cleanupListeners = () => {
+    clearTimeout(longPressTimer);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+  };
+
+  const onCancel = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    cleanupListeners();
+    clearSmartGuides();
+  };
+
+  const onUp = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    cleanupListeners();
     clearSmartGuides();
     if (moved) {
       notify('layer-props');
@@ -1212,6 +1497,7 @@ function handleMoveGesture(startEvt, stageEl, page, anchorLayer, movingLayers) {
 
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
 }
 
 /* ==================== 8-Way Resize Gesture ==================== */
@@ -1312,10 +1598,15 @@ function handleResizeGesture(startEvt, stageEl, nodeEl, page, layer, handle) {
 
     if (layer.type === 'draw') {
       const svg = nodeEl.querySelector('svg');
-      const path = svg?.querySelector('path');
-      if (svg && path) {
+      if (svg) {
         svg.setAttribute('viewBox', `0 0 ${Math.max(1, w)} ${Math.max(1, h)}`);
-        path.setAttribute('d', buildSmoothSvgPath(layer.points, w, h));
+        const strokes = getDrawLayerStrokes(layer);
+        const paths = svg.querySelectorAll('path');
+        strokes.forEach((s, idx) => {
+          if (paths[idx]) {
+            paths[idx].setAttribute('d', buildSmoothSvgPath(s.points, w, h));
+          }
+        });
       }
     } else if (SHAPE_TYPES.includes(layer.type) || layer.type === 'highlight') {
       const oldSvg = nodeEl.querySelector('svg.layer-shape-el');
@@ -1328,9 +1619,11 @@ function handleResizeGesture(startEvt, stageEl, nodeEl, page, layer, handle) {
     syncGeometryInputsLive(layer);
   };
 
-  const onUp = () => {
+  const onUp = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
     clearSmartGuides();
     if (resized) {
       notify('layer-props');
@@ -1339,6 +1632,7 @@ function handleResizeGesture(startEvt, stageEl, nodeEl, page, layer, handle) {
 
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
 }
 
 /* ==================== Rotation Gesture ==================== */
@@ -1350,6 +1644,7 @@ function handleRotateGesture(startEvt, stageEl, nodeEl, page, layer) {
   let rotated = false;
 
   const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
     if (!rotated) {
       pushHistory();
       rotated = true;
@@ -1368,9 +1663,11 @@ function handleRotateGesture(startEvt, stageEl, nodeEl, page, layer) {
     syncGeometryInputsLive(layer);
   };
 
-  const onUp = () => {
+  const onUp = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
     if (rotated) {
       notify('layer-props');
     }
@@ -1378,6 +1675,7 @@ function handleRotateGesture(startEvt, stageEl, nodeEl, page, layer) {
 
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
 }
 
 /* ==================== Smart Connector Draw & Endpoint Drag ==================== */
@@ -1499,11 +1797,22 @@ function handleConnectorDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
       strokeWidth: 2.5,
       dash: 'solid',
     });
-    setActiveTool('select');
+    maybeResetToolAfterUse();
+  };
+
+  const onCancel = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    previewSvg.classList.add('hidden');
+    previewSvg.innerHTML = '';
+    hideAnchorPortsOverlay();
   };
 
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
 }
 
 function handleEndpointDragGesture(startEvt, stageEl, nodeEl, page, layer, isStart) {
@@ -1548,9 +1857,11 @@ function handleEndpointDragGesture(startEvt, stageEl, nodeEl, page, layer, isSta
     renderAnchorPortsOverlay(page, bind, otherBindId);
   };
 
-  const onUp = () => {
+  const onUp = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
     hideAnchorPortsOverlay();
     if (dragged) {
       notify('layer-props');
@@ -1559,6 +1870,7 @@ function handleEndpointDragGesture(startEvt, stageEl, nodeEl, page, layer, isSta
 
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
 }
 
 /* ==================== All 9 Shapes & Highlight Draw Gesture ==================== */
@@ -1574,7 +1886,13 @@ function handleShapeDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
   const isHighlight = tool === 'highlight';
   const isWhiteout = tool === 'whiteout';
   const defaultStyle = isHighlight
-    ? { fill: '#fde047', stroke: 'transparent', strokeWidth: 0, opacity: 0.45, borderRadius: 3 }
+    ? {
+        fill: state.highlightSettings.color || '#fde047',
+        stroke: 'transparent',
+        strokeWidth: 0,
+        opacity: state.highlightSettings.opacity ?? 0.45,
+        borderRadius: 3,
+      }
     : isWhiteout
       ? { fill: '#ffffff', stroke: '#94a3b8', strokeWidth: 1, opacity: 0.85, borderRadius: 0 }
       : {
@@ -1680,26 +1998,44 @@ function handleShapeDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
         y,
         width: Math.max(12, w),
         height: Math.max(12, h),
-        fill: isHighlight ? '#fde047' : 'transparent',
+        fill: isHighlight ? (state.highlightSettings.color || '#fde047') : 'transparent',
         stroke: defaultStyle.stroke,
         strokeWidth: defaultStyle.strokeWidth,
         opacity: defaultStyle.opacity,
         borderRadius: defaultStyle.borderRadius,
       });
     }
-    setActiveTool('select');
+    maybeResetToolAfterUse();
+  };
+
+  const onCancel = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    previewSvg.classList.add('hidden');
+    previewSvg.innerHTML = '';
   };
 
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
 }
 
 /* ==================== Freehand / Signature Draw Gesture ==================== */
 
-function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page) {
+function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHighlighter = false } = {}) {
   const startPt = getPageCoordsFromPointer(startEvt, stageEl);
   const { width: pageW, height: pageH } = getEffectivePageSize(page);
   const rawPoints = [{ x: startPt.x, y: startPt.y }];
+
+  const strokeColor = isHighlighter
+    ? (state.highlightSettings.color || '#fde047')
+    : (state.drawSettings.color || '#1e293b');
+  const strokeWidth = isHighlighter
+    ? (state.highlightSettings.strokeWidth || 18)
+    : (state.drawSettings.strokeWidth || 3);
+  const strokeOpacity = isHighlighter ? (state.highlightSettings.opacity ?? 0.45) : 1;
 
   previewSvg.classList.remove('hidden');
   previewSvg.setAttribute('viewBox', `0 0 ${pageW} ${pageH}`);
@@ -1707,8 +2043,9 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page) {
 
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', state.drawSettings.color);
-  path.setAttribute('stroke-width', String(state.drawSettings.strokeWidth));
+  path.setAttribute('stroke', strokeColor);
+  path.setAttribute('stroke-opacity', String(strokeOpacity));
+  path.setAttribute('stroke-width', String(strokeWidth));
   path.setAttribute('stroke-linecap', 'round');
   path.setAttribute('stroke-linejoin', 'round');
   previewSvg.appendChild(path);
@@ -1731,6 +2068,7 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page) {
   renderRawPath();
 
   const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
     const pt = getPageCoordsFromPointer(e, stageEl);
     const prev = rawPoints[rawPoints.length - 1];
     if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
@@ -1738,49 +2076,443 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page) {
     renderRawPath();
   };
 
-  const onUp = () => {
+  const onCancel = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    previewSvg.classList.add('hidden');
+    previewSvg.innerHTML = '';
+  };
+
+  const onUp = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
     previewSvg.classList.add('hidden');
     previewSvg.innerHTML = '';
 
     if (rawPoints.length < 2) return;
 
-    const pad = Math.max(6, state.drawSettings.strokeWidth * 1.5);
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const p of rawPoints) {
+    const newWorldStroke = {
+      points: rawPoints,
+      stroke: strokeColor,
+      strokeWidth,
+    };
+
+    // Merge into the latest unlocked, visible ink layer of the same kind (Pen OR Pen Highlighter) on this page
+    let targetInkLayer = null;
+    for (let i = page.layers.length - 1; i >= 0; i--) {
+      const l = page.layers[i];
+      if (
+        l.type === 'draw' &&
+        Boolean(l.isHighlighter) === Boolean(isHighlighter) &&
+        l.visible !== false &&
+        !l.locked
+      ) {
+        targetInkLayer = l;
+        break;
+      }
+    }
+
+    if (targetInkLayer) {
+      pushHistory();
+      const existingWorldStrokes = drawLayerStrokesToWorld(targetInkLayer);
+      existingWorldStrokes.push(newWorldStroke);
+      const updated = buildDrawLayerFromWorldStrokes(targetInkLayer, existingWorldStrokes, true);
+      Object.assign(targetInkLayer, updated, {
+        stroke: strokeColor,
+        strokeWidth,
+        points: undefined,
+      });
+      delete targetInkLayer.points;
+      notify('layers');
+    } else {
+      const built = buildDrawLayerFromWorldStrokes(
+        {
+          type: 'draw',
+          isHighlighter,
+          name: isHighlighter ? 'ไฮไลต์ (ปากกา)' : 'ปากกา / วาดเส้น',
+          stroke: strokeColor,
+          strokeWidth,
+          opacity: strokeOpacity,
+        },
+        [newWorldStroke],
+        false
+      );
+      addLayer(page.id, built, false);
+    }
+    maybeResetToolAfterUse();
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
+}
+
+/* ==================== Dual-Mode Eraser Gesture (Pen & Highlight Only) ==================== */
+
+function isErasableLayer(layer) {
+  return Boolean(
+    layer &&
+    layer.visible !== false &&
+    !layer.locked &&
+    (layer.type === 'draw' || layer.type === 'highlight')
+  );
+}
+
+function pointToSegmentDist(px, py, ax, ay, bx, by) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+function worldToLayerLocal(pt, layer) {
+  const cx = layer.x + layer.width / 2;
+  const cy = layer.y + layer.height / 2;
+  const dx = pt.x - cx;
+  const dy = pt.y - cy;
+  const rad = -((layer.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: dx * cos - dy * sin + layer.width / 2,
+    y: dx * sin + dy * cos + layer.height / 2,
+  };
+}
+
+function drawLayerStrokesToWorld(layer) {
+  const cx = layer.x + layer.width / 2;
+  const cy = layer.y + layer.height / 2;
+  const rad = ((layer.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return getDrawLayerStrokes(layer).map((s) => ({
+    stroke: s.stroke || layer.stroke || '#1e293b',
+    strokeWidth: s.strokeWidth || layer.strokeWidth || 3,
+    points: (s.points || []).map((p) => {
+      const lx = p.nx * layer.width - layer.width / 2;
+      const ly = p.ny * layer.height - layer.height / 2;
+      return {
+        x: cx + lx * cos - ly * sin,
+        y: cy + lx * sin + ly * cos,
+      };
+    }),
+  }));
+}
+
+function buildDrawLayerFromWorldStrokes(templateLayer, worldStrokes, reuseId = false) {
+  let maxSw = templateLayer.strokeWidth || 3;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const s of worldStrokes) {
+    if ((s.strokeWidth || 3) > maxSw) maxSw = s.strokeWidth || 3;
+    for (const p of s.points) {
       if (p.x < minX) minX = p.x;
       if (p.y < minY) minY = p.y;
       if (p.x > maxX) maxX = p.x;
       if (p.y > maxY) maxY = p.y;
     }
+  }
+  const pad = Math.max(6, maxSw * 0.75);
+  const x = minX - pad;
+  const y = minY - pad;
+  const w = Math.max(12, maxX - minX + pad * 2);
+  const h = Math.max(12, maxY - minY + pad * 2);
 
-    const x = minX - pad;
-    const y = minY - pad;
-    const w = Math.max(16, maxX - minX + pad * 2);
-    const h = Math.max(16, maxY - minY + pad * 2);
-
-    const normalized = rawPoints.map((p) => ({
+  const normalizedStrokes = worldStrokes.map((s) => ({
+    stroke: s.stroke || templateLayer.stroke || '#1e293b',
+    strokeWidth: s.strokeWidth || templateLayer.strokeWidth || 3,
+    points: s.points.map((p) => ({
       nx: (p.x - x) / w,
       ny: (p.y - y) / h,
-    }));
+    })),
+  }));
 
-    addLayer(
-      page.id,
-      {
-        type: 'draw',
-        x,
-        y,
-        width: w,
-        height: h,
-        points: normalized,
-        stroke: state.drawSettings.color,
-        strokeWidth: state.drawSettings.strokeWidth,
-      },
-      true
-    );
+  const out = {
+    ...templateLayer,
+    x,
+    y,
+    width: w,
+    height: h,
+    rotation: 0,
+    strokes: normalizedStrokes,
+  };
+  delete out.points;
+  if (reuseId && templateLayer.id) {
+    out.id = templateLayer.id;
+  } else if (!reuseId && templateLayer.id) {
+    out.id = createId('layer');
+  }
+  return out;
+}
+
+function hitTestWorldStroke(worldStroke, pt, radius) {
+  const pts = worldStroke.points || [];
+  if (!pts.length) return false;
+  const hitR = radius + (worldStroke.strokeWidth || 3) / 2;
+  if (pts.length === 1) {
+    return Math.hypot(pt.x - pts[0].x, pt.y - pts[0].y) <= hitR;
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (pointToSegmentDist(pt.x, pt.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= hitR) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hitTestHighlightBox(layer, pt, radius) {
+  const local = worldToLayerLocal(pt, layer);
+  if (
+    local.x < -radius ||
+    local.x > layer.width + radius ||
+    local.y < -radius ||
+    local.y > layer.height + radius
+  ) {
+    return false;
+  }
+  const clampedX = Math.max(0, Math.min(layer.width, local.x));
+  const clampedY = Math.max(0, Math.min(layer.height, local.y));
+  return Math.hypot(local.x - clampedX, local.y - clampedY) <= radius;
+}
+
+function eraseWholeStrokeFromDrawLayer(layer, pt, radius) {
+  const worldStrokes = drawLayerStrokesToWorld(layer);
+  if (!worldStrokes.length) return { changed: false, replacement: [layer] };
+
+  const surviving = worldStrokes.filter((s) => !hitTestWorldStroke(s, pt, radius));
+  if (surviving.length === worldStrokes.length) {
+    return { changed: false, replacement: [layer] };
+  }
+  if (surviving.length === 0) {
+    return { changed: true, replacement: [] };
+  }
+  return {
+    changed: true,
+    replacement: [buildDrawLayerFromWorldStrokes(layer, surviving, true)],
+  };
+}
+
+function erasePointFromSingleWorldStroke(worldStroke, pt, radius) {
+  const worldPts = worldStroke.points || [];
+  if (!worldPts.length) return { changed: false, pieces: [worldStroke] };
+
+  const sw = worldStroke.strokeWidth || 3;
+  const hitR = radius + sw * 0.25;
+
+  let anyClose = false;
+  if (worldPts.length === 1) {
+    anyClose = Math.hypot(pt.x - worldPts[0].x, pt.y - worldPts[0].y) <= hitR;
+  } else {
+    for (let i = 0; i < worldPts.length - 1; i++) {
+      if (pointToSegmentDist(pt.x, pt.y, worldPts[i].x, worldPts[i].y, worldPts[i + 1].x, worldPts[i + 1].y) <= hitR) {
+        anyClose = true;
+        break;
+      }
+    }
+  }
+  if (!anyClose) return { changed: false, pieces: [worldStroke] };
+
+  const dense = [];
+  for (let i = 0; i < worldPts.length; i++) {
+    const cur = worldPts[i];
+    if (i === 0) {
+      dense.push(cur);
+      continue;
+    }
+    const prev = worldPts[i - 1];
+    const segLen = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    if (segLen > 2.5 && pointToSegmentDist(pt.x, pt.y, prev.x, prev.y, cur.x, cur.y) <= hitR + 4) {
+      const steps = Math.ceil(segLen / 2.2);
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        dense.push({ x: prev.x + (cur.x - prev.x) * t, y: prev.y + (cur.y - prev.y) * t });
+      }
+    } else {
+      dense.push(cur);
+    }
+  }
+
+  const runs = [];
+  let currentRun = [];
+  let erasedAny = false;
+  for (const p of dense) {
+    if (Math.hypot(p.x - pt.x, p.y - pt.y) <= hitR) {
+      erasedAny = true;
+      if (currentRun.length >= 2) runs.push(currentRun);
+      currentRun = [];
+    } else {
+      currentRun.push(p);
+    }
+  }
+  if (currentRun.length >= 2) runs.push(currentRun);
+
+  if (!erasedAny) return { changed: false, pieces: [worldStroke] };
+  return {
+    changed: true,
+    pieces: runs.map((pts) => ({
+      stroke: worldStroke.stroke,
+      strokeWidth: worldStroke.strokeWidth,
+      points: pts,
+    })),
+  };
+}
+
+function erasePointFromDrawLayer(layer, pt, radius) {
+  const worldStrokes = drawLayerStrokesToWorld(layer);
+  if (!worldStrokes.length) return { changed: false, replacement: [layer] };
+
+  let anyChanged = false;
+  const nextStrokes = [];
+  for (const s of worldStrokes) {
+    const res = erasePointFromSingleWorldStroke(s, pt, radius);
+    if (res.changed) anyChanged = true;
+    nextStrokes.push(...res.pieces);
+  }
+
+  if (!anyChanged) return { changed: false, replacement: [layer] };
+  if (nextStrokes.length === 0) return { changed: true, replacement: [] };
+
+  return {
+    changed: true,
+    replacement: [buildDrawLayerFromWorldStrokes(layer, nextStrokes, true)],
+  };
+}
+
+function erasePointFromHighlightBox(layer, pt, radius) {
+  if (!hitTestHighlightBox(layer, pt, radius)) {
+    return { changed: false, replacement: [layer] };
+  }
+  if (layer.rotation) {
+    return { changed: true, replacement: [] };
+  }
+  const cutLeft = pt.x - radius;
+  const cutRight = pt.x + radius;
+  const minPieceW = 6;
+  const pieces = [];
+
+  if (cutLeft > layer.x + minPieceW) {
+    pieces.push({
+      ...layer,
+      id: layer.id,
+      x: layer.x,
+      width: Math.min(layer.width, cutLeft - layer.x),
+    });
+  }
+  if (cutRight < layer.x + layer.width - minPieceW) {
+    const rightX = Math.max(layer.x, cutRight);
+    const rightW = layer.x + layer.width - rightX;
+    if (rightW >= minPieceW) {
+      pieces.push({
+        ...layer,
+        id: pieces.length === 0 ? layer.id : createId('layer'),
+        x: rightX,
+        width: rightW,
+      });
+    }
+  }
+  return { changed: true, replacement: pieces };
+}
+
+function handleEraserGesture(startEvt, stageEl, page, updateCursorFn) {
+  const mode = state.eraserSettings.mode || 'stroke';
+  const radius = Math.max(3, (state.eraserSettings.size || 16) / 2);
+  let historyPushed = false;
+  let lastPt = getPageCoordsFromPointer(startEvt, stageEl);
+
+  const applyEraseAtPoint = (pt) => {
+    let changed = false;
+    const nextLayers = [];
+
+    for (const layer of page.layers) {
+      if (!isErasableLayer(layer)) {
+        nextLayers.push(layer);
+        continue;
+      }
+
+      let res;
+      if (mode === 'stroke') {
+        if (layer.type === 'draw') {
+          res = eraseWholeStrokeFromDrawLayer(layer, pt, radius);
+        } else {
+          res = hitTestHighlightBox(layer, pt, radius)
+            ? { changed: true, replacement: [] }
+            : { changed: false, replacement: [layer] };
+        }
+      } else {
+        res =
+          layer.type === 'draw'
+            ? erasePointFromDrawLayer(layer, pt, radius)
+            : erasePointFromHighlightBox(layer, pt, radius);
+      }
+
+      if (res.changed) {
+        if (!historyPushed) {
+          pushHistory();
+          historyPushed = true;
+        }
+        changed = true;
+        nextLayers.push(...res.replacement);
+      } else {
+        nextLayers.push(layer);
+      }
+    }
+
+    if (changed) {
+      page.layers = nextLayers;
+      const validIds = new Set(page.layers.map((l) => l.id));
+      state.selectedLayerIds = state.selectedLayerIds.filter((id) => validIds.has(id));
+      if (state.selectedLayerId && !validIds.has(state.selectedLayerId)) {
+        state.selectedLayerId = state.selectedLayerIds[0] || null;
+      }
+      notify('layers');
+    }
+  };
+
+  const applyEraseSegment = (fromPt, toPt) => {
+    const dist = Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y);
+    const step = Math.max(2, radius * 0.45);
+    if (dist <= step) {
+      applyEraseAtPoint(toPt);
+      return;
+    }
+    const count = Math.ceil(dist / step);
+    for (let i = 1; i <= count; i++) {
+      const t = i / count;
+      applyEraseAtPoint({
+        x: fromPt.x + (toPt.x - fromPt.x) * t,
+        y: fromPt.y + (toPt.y - fromPt.y) * t,
+      });
+    }
+  };
+
+  // Erase immediately on initial touch/click
+  applyEraseAtPoint(lastPt);
+
+  const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    if (updateCursorFn) updateCursorFn(e);
+    const curPt = getPageCoordsFromPointer(e, stageEl);
+    applyEraseSegment(lastPt, curPt);
+    lastPt = curPt;
+  };
+
+  const finish = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', finish);
+    if (startEvt.pointerType === 'touch') {
+      document.getElementById('eraser-cursor')?.classList.add('hidden');
+    }
+    maybeResetToolAfterUse();
   };
 
   window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
 }

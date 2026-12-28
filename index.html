@@ -2,8 +2,19 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#161922" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PDF Studio" />
   <title>PDF Layer Studio — Merge &amp; Layer-Based PDF Editor</title>
+
+  <!-- PWA Manifest & App Icons -->
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
 
   <!-- Google Fonts: Thai & Latin typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -25,6 +36,13 @@
     <!-- Top Header / Toolbar -->
     <header class="topbar">
       <div class="topbar-left">
+        <button id="btn-toggle-pages-drawer" class="btn-icon adaptive-only tablet-drawer-btn" title="หน้าเอกสาร (Pages)" aria-label="เปิดแถบหน้าเอกสาร">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <line x1="9" y1="3" x2="9" y2="21"/>
+          </svg>
+        </button>
+
         <div class="brand">
           <div class="brand-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -39,9 +57,9 @@
           </div>
         </div>
 
-        <div class="divider-v"></div>
+        <div class="divider-v desktop-only"></div>
 
-        <div class="topbar-group">
+        <div class="topbar-group topbar-primary-actions">
           <label id="btn-import-pdf" for="input-pdf-file" class="btn btn-secondary" role="button" tabindex="0" title="เพิ่มไฟล์ PDF เพื่อ Merge หรือแก้ไข">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -49,10 +67,10 @@
               <line x1="12" y1="18" x2="12" y2="12"/>
               <line x1="9" y1="15" x2="15" y2="15"/>
             </svg>
-            <span>เพิ่ม PDF</span>
+            <span class="btn-label-text">เพิ่ม PDF</span>
           </label>
 
-          <button id="btn-add-blank" class="btn btn-ghost" title="เพิ่มหน้าเปล่าขนาด A4">
+          <button id="btn-add-blank" class="btn btn-ghost desktop-only" title="เพิ่มหน้าเปล่าขนาด A4">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="4" y="2" width="16" height="20" rx="2"/>
               <line x1="12" y1="9" x2="12" y2="15"/>
@@ -61,14 +79,14 @@
             <span>หน้าเปล่า</span>
           </button>
 
-          <button id="btn-demo-pdf" class="btn btn-ghost" title="สร้างเอกสาร PDF ตัวอย่างเพื่อทดลองใช้งาน">
+          <button id="btn-demo-pdf" class="btn btn-ghost desktop-only" title="สร้างเอกสาร PDF ตัวอย่างเพื่อทดลองใช้งาน">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
             </svg>
             <span>ทดลอง Demo</span>
           </button>
 
-          <button id="btn-batch-overlay" class="btn btn-ghost" title="ใส่เลขหน้าอัตโนมัติหรือลายน้ำลงหลายหน้าพร้อมกัน" disabled>
+          <button id="btn-batch-overlay" class="btn btn-ghost desktop-only" title="ใส่เลขหน้าอัตโนมัติหรือลายน้ำลงหลายหน้าพร้อมกัน" disabled>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/>
               <line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>
@@ -112,13 +130,13 @@
       </div>
 
       <div class="topbar-right">
-        <label id="btn-load-project" for="input-project-file" class="btn btn-ghost" role="button" tabindex="0" title="เปิดไฟล์โปรเจกต์ (.json) กลับมาแก้ไขต่อ">
+        <label id="btn-load-project" for="input-project-file" class="btn btn-ghost desktop-only" role="button" tabindex="0" title="เปิดไฟล์โปรเจกต์ (.json) กลับมาแก้ไขต่อ">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
           </svg>
           <span>เปิดโปรเจกต์</span>
         </label>
-        <button id="btn-save-project" class="btn btn-ghost" title="บันทึกโปรเจกต์พร้อม Layer ทั้งหมดเป็น JSON">
+        <button id="btn-save-project" class="btn btn-ghost desktop-only" title="บันทึกโปรเจกต์พร้อม Layer ทั้งหมดเป็น JSON">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
             <polyline points="17 21 17 13 7 13 7 21"/>
@@ -127,7 +145,16 @@
           <span>บันทึกโปรเจกต์</span>
         </button>
 
-        <div class="divider-v"></div>
+        <button id="btn-install-app-topbar" class="btn btn-ghost desktop-only hidden" title="ติดตั้งเป็นแอปบนหน้าจอโฮม">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="5" y="2" width="14" height="20" rx="2"/>
+            <line x1="12" y1="18" x2="12.01" y2="18"/>
+            <path d="M12 7v6"/><polyline points="9 10 12 13 15 10"/>
+          </svg>
+          <span>ติดตั้งแอป</span>
+        </button>
+
+        <div class="divider-v desktop-only"></div>
 
         <button id="btn-export-pdf" class="btn btn-primary" title="รวมและส่งออกเป็นไฟล์ PDF">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -135,15 +162,35 @@
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
-          <span>Export PDF</span>
+          <span class="btn-label-export">Export PDF</span>
+        </button>
+
+        <button id="btn-toggle-inspector-drawer" class="btn-icon adaptive-only tablet-drawer-btn" title="เลเยอร์และคุณสมบัติ (Layers &amp; Properties)" aria-label="เปิดแถบเลเยอร์และคุณสมบัติ">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+        </button>
+
+        <button id="btn-more-menu" class="btn-icon adaptive-only" title="เมนูเพิ่มเติม" aria-label="เมนูเพิ่มเติม" aria-haspopup="true" aria-expanded="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+            <circle cx="12" cy="19" r="1.5" fill="currentColor"/>
+          </svg>
         </button>
       </div>
     </header>
 
-    <!-- Main 3-Pane Studio Workspace -->
+    <!-- Main 3-Pane Studio Workspace (Adaptive: Desktop 3-Pane / iPad Drawers / Mobile Bottom Sheets) -->
     <main class="studio-main">
+      <!-- Backdrop for Tablet Drawers & Mobile Bottom Sheets -->
+      <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+
       <!-- Left Sidebar: Source PDFs & Pages Organizer (Merge / Reorder / Rotate / Duplicate / Delete) -->
-      <aside class="sidebar sidebar-left">
+      <aside id="sidebar-left" class="sidebar sidebar-left">
+        <div class="sheet-handle-bar adaptive-only" aria-hidden="true"><span></span></div>
         <div class="panel-header">
           <div class="panel-title-wrap">
             <span class="panel-title">หน้าเอกสาร</span>
@@ -157,6 +204,7 @@
               </svg>
             </button>
             <label id="btn-sidebar-add-pdf" for="input-pdf-file" class="btn-icon-sm" role="button" tabindex="0" title="เพิ่มไฟล์ PDF">+</label>
+            <button id="btn-close-left-drawer" class="btn-icon-sm adaptive-only" title="ปิดแผงหน้าเอกสาร" aria-label="ปิด">✕</button>
           </div>
         </div>
 
@@ -325,12 +373,12 @@
             <span>ไฮไลต์</span>
           </button>
 
-          <button class="tool-btn" data-tool="whiteout" title="ปิดทับข้อความเดิมบน PDF — ดูดสีพื้นหลังอัตโนมัติ (W)">
+          <button class="tool-btn" data-tool="eraser" title="ยางลบ — ลบเฉพาะเส้นปากกาและไฮไลต์ (E)">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M20 20H7L3 16a2 2 0 0 1 0-2.8L13.2 3a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L11.8 20"/>
               <line x1="8.5" y1="7.5" x2="16.5" y2="15.5"/>
             </svg>
-            <span>ปิดทับ</span>
+            <span>ยางลบ</span>
           </button>
 
           <button class="tool-btn" data-tool="draw" title="วาดเส้นอิสระ / เซ็นชื่อ (P)">
@@ -342,9 +390,57 @@
             <span>วาด / ลายเซ็น</span>
           </button>
 
+          <div class="divider-v"></div>
+
+          <!-- Sticky Tool / Auto-Reset Toggle -->
+          <button id="btn-tool-lock-mode" class="tool-btn tool-lock-btn keep-active" type="button" title="ค้างเครื่องมือไว้หลังใช้งาน (คลิกเพื่อสลับเป็นโหมดสลับกลับไปเลือกอัตโนมัติ)">
+            <svg id="tool-lock-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            <span id="tool-lock-label">ค้างเครื่องมือ</span>
+          </button>
+        </div>
+
+        <!-- Contextual Tool Options Bar (sits right above Toolstrip on Mobile, right below Toolstrip on Desktop/iPad) -->
+        <div id="tool-options-bar" class="tool-options-bar hidden" role="toolbar" aria-label="ตั้งค่าเครื่องมือที่เลือก">
+          <!-- Quick highlight controls shown when highlight tool is active -->
+          <div id="highlight-quick-options" class="draw-quick-options hidden">
+            <div class="seg-group hl-mode-seg" role="group" aria-label="โหมดไฮไลต์">
+              <button type="button" id="btn-hl-mode-shape" class="seg-btn active" data-hl-mode="shape" title="ไฮไลต์แบบกรอบสี่เหลี่ยม">กรอบ</button>
+              <button type="button" id="btn-hl-mode-pen" class="seg-btn" data-hl-mode="pen" title="ไฮไลต์แบบปากกาลากเส้นอิสระ">ปากกา</button>
+            </div>
+            <label class="inline-opt" title="สีไฮไลต์">
+              <span>สี</span>
+              <input type="color" id="quick-hl-color" value="#fde047" />
+              <button type="button" id="btn-quick-hl-eyedropper" class="btn-eyedropper" title="ดูดสีจากหน้าเอกสาร">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3-3a2.12 2.12 0 0 1 3 3l-3 3"/><path d="M12 6l6 6"/>
+                </svg>
+              </button>
+            </label>
+            <label id="quick-hl-width-wrap" class="inline-opt hidden" title="ขนาดหัวปากกาไฮไลต์">
+              <span>หัวปากกา</span>
+              <input type="range" id="quick-hl-width" min="6" max="48" value="18" />
+              <span id="quick-hl-width-val" class="mono-sm">18px</span>
+            </label>
+          </div>
+
+          <!-- Quick eraser controls shown when eraser tool is active -->
+          <div id="eraser-quick-options" class="draw-quick-options hidden">
+            <div class="seg-group hl-mode-seg" role="group" aria-label="โหมดยางลบ">
+              <button type="button" id="btn-eraser-mode-stroke" class="seg-btn active" data-eraser-mode="stroke" title="ปาดโดนเส้นปากกาหรือไฮไลต์จะลบทั้งเส้นทันที">ลบทั้งเส้น</button>
+              <button type="button" id="btn-eraser-mode-partial" class="seg-btn" data-eraser-mode="partial" title="ลบเฉพาะบริเวณที่หัวยางลบปาดผ่าน">ลบเฉพาะจุด</button>
+            </div>
+            <label class="inline-opt" title="ขนาดหัวยางลบ">
+              <span>ขนาด</span>
+              <input type="range" id="quick-eraser-size" min="6" max="48" value="16" />
+              <span id="quick-eraser-size-val" class="mono-sm">16px</span>
+            </label>
+          </div>
+
           <!-- Quick draw controls shown when draw tool is active -->
           <div id="draw-quick-options" class="draw-quick-options hidden">
-            <div class="divider-v"></div>
             <label class="inline-opt" title="สีเส้นวาด">
               <span>สี</span>
               <input type="color" id="quick-draw-color" value="#1e293b" />
@@ -354,9 +450,9 @@
                 </svg>
               </button>
             </label>
-            <label class="inline-opt" title="ความหนาเส้น">
-              <span>หนา</span>
-              <input type="range" id="quick-draw-width" min="1" max="16" value="3" />
+            <label class="inline-opt" title="ขนาดหัวปากกา">
+              <span>หัวปากกา</span>
+              <input type="range" id="quick-draw-width" min="1" max="32" value="3" />
               <span id="quick-draw-width-val" class="mono-sm">3px</span>
             </label>
           </div>
@@ -417,8 +513,62 @@
               <div id="marquee-box" class="marquee-box hidden"></div>
               <!-- Temporary Drawing Preview Overlay (for rect/ellipse/highlight/freehand drag) -->
               <svg id="draw-preview-svg" class="draw-preview-svg hidden"></svg>
+              <!-- Live Eraser Brush Circle Cursor -->
+              <div id="eraser-cursor" class="eraser-cursor hidden" aria-hidden="true"></div>
             </div>
           </div>
+        </div>
+
+        <!-- Floating Page Switcher Pill (shown on Tablet & Mobile when pages exist) -->
+        <div id="adaptive-page-switcher" class="adaptive-page-switcher hidden" role="navigation" aria-label="สลับหน้าเอกสาร">
+          <button type="button" id="btn-page-prev" class="page-switch-btn" title="หน้าก่อนหน้า" aria-label="หน้าก่อนหน้า">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <polyline points="15 18 9 12 15 6"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-page-indicator" class="page-switch-indicator" title="แตะเพื่อดูรายการทุกหน้า">หน้า 1 / 1</button>
+          <button type="button" id="btn-page-next" class="page-switch-btn" title="หน้าถัดไป" aria-label="หน้าถัดไป">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <polyline points="9 18 15 12 9 6"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Floating Touch Quick-Action Bar (shown on Tablet/Mobile when Layer selected) -->
+        <div id="touch-selection-bar" class="touch-selection-bar hidden" role="toolbar" aria-label="คำสั่งด่วนสำหรับ Layer ที่เลือก">
+          <button type="button" id="btn-touch-edit-text" class="touch-sel-btn hidden" title="แก้ไขข้อความ">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+            </svg>
+            <span>แก้ข้อความ</span>
+          </button>
+          <button type="button" id="btn-touch-props" class="touch-sel-btn" title="เปิดคุณสมบัติ">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+              <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+              <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+              <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+            </svg>
+            <span>ปรับแต่ง</span>
+          </button>
+          <button type="button" id="btn-touch-dup" class="touch-sel-btn" title="ทำซ้ำ">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+            <span>ทำซ้ำ</span>
+          </button>
+          <button type="button" id="btn-touch-del" class="touch-sel-btn danger" title="ลบ Layer">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              <path d="M10 11v6"/><path d="M14 11v6"/>
+            </svg>
+            <span>ลบ</span>
+          </button>
+          <button type="button" id="btn-touch-ctx" class="touch-sel-btn" title="คำสั่งเพิ่มเติม">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>
+            </svg>
+          </button>
         </div>
 
         <!-- Bottom Status Bar -->
@@ -433,7 +583,16 @@
       <div id="right-sidebar-resizer" class="resizer-v" title="ลากเพื่อปรับความกว้างแถบคุณสมบัติและ Layers (ดับเบิลคลิกเพื่อรีเซ็ต)"></div>
 
       <!-- Right Sidebar: Properties Inspector (Top) & Layers Stack (Bottom) -->
-      <aside id="sidebar-right" class="sidebar sidebar-right">
+      <aside id="sidebar-right" class="sidebar sidebar-right" data-active-tab="properties">
+        <div class="sheet-handle-bar adaptive-only" aria-hidden="true"><span></span></div>
+        <div class="right-drawer-tabs adaptive-only">
+          <div class="seg-group right-tab-seg">
+            <button type="button" class="seg-btn active" data-right-tab="properties">คุณสมบัติ</button>
+            <button type="button" class="seg-btn" data-right-tab="layers">Layers <span id="drawer-layer-count" class="tab-count">0</span></button>
+          </div>
+          <button id="btn-close-right-drawer" class="btn-icon-sm" title="ปิดแผง" aria-label="ปิด">✕</button>
+        </div>
+
         <!-- Properties Inspector (Top) -->
         <div id="properties-section" class="right-pane-section properties-section">
           <div class="panel-header">
@@ -496,6 +655,155 @@
         </div>
       </aside>
     </main>
+
+    <!-- Mobile Bottom Navigation Bar (shown on Mobile < 768px) -->
+    <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="แถบนำทางหลัก">
+      <button type="button" class="mobile-nav-btn" data-mobile-sheet="pages">
+        <span class="mobile-nav-icon">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="3" width="16" height="18" rx="2"/>
+            <line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="13" y2="16"/>
+          </svg>
+          <span id="mobile-page-badge" class="mobile-nav-badge">0</span>
+        </span>
+        <span>หน้าเอกสาร</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mobile-sheet="layers">
+        <span class="mobile-nav-icon">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+          <span id="mobile-layer-badge" class="mobile-nav-badge">0</span>
+        </span>
+        <span>Layers</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mobile-sheet="properties">
+        <span class="mobile-nav-icon">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+          <span id="mobile-props-dot" class="mobile-nav-dot hidden"></span>
+        </span>
+        <span>คุณสมบัติ</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mobile-sheet="more">
+        <span class="mobile-nav-icon">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+            <circle cx="12" cy="19" r="1.5" fill="currentColor"/>
+          </svg>
+        </span>
+        <span>เพิ่มเติม</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Adaptive More Actions Sheet / Popover (Tablet & Mobile) -->
+  <div id="more-actions-sheet" class="more-actions-sheet hidden" role="dialog" aria-label="เมนูคำสั่งเพิ่มเติม">
+    <div class="sheet-handle-bar" aria-hidden="true"><span></span></div>
+    <div class="more-sheet-header">
+      <span class="panel-title">คำสั่งและเครื่องมือเพิ่มเติม</span>
+      <button type="button" id="btn-close-more-sheet" class="btn-icon-sm" aria-label="ปิด">✕</button>
+    </div>
+    <div class="more-sheet-body">
+      <div class="more-sheet-zoom-row">
+        <span class="more-row-label">การซูมหน้าเอกสาร</span>
+        <div class="zoom-controls">
+          <button type="button" id="btn-more-zoom-out" class="btn-icon" title="ย่อ">−</button>
+          <button type="button" id="btn-more-zoom-fit" class="zoom-readout">พอดีจอ</button>
+          <button type="button" id="btn-more-zoom-in" class="btn-icon" title="ขยาย">+</button>
+        </div>
+      </div>
+
+      <div class="more-sheet-zoom-row">
+        <span class="more-row-label">โหมดหลังใช้เครื่องมือ</span>
+        <button type="button" id="btn-more-tool-lock" class="btn btn-secondary btn-sm-toggle">ค้างเครื่องมือไว้</button>
+      </div>
+
+      <div class="more-sheet-grid">
+        <label for="input-pdf-file" class="more-action-card" data-close-more="true" role="button" tabindex="0">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+            <line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>
+          </svg>
+          <span>เพิ่ม PDF</span>
+        </label>
+        <button type="button" id="btn-more-add-blank" class="more-action-card">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="9" x2="12" y2="15"/><line x1="9" y1="12" x2="15" y2="12"/>
+          </svg>
+          <span>หน้าเปล่า A4</span>
+        </button>
+        <button type="button" id="btn-more-demo" class="more-action-card">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+          <span>ทดลอง Demo</span>
+        </button>
+        <button type="button" id="btn-more-page-grid" class="more-action-card">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          <span>จัดเรียงหน้า</span>
+        </button>
+        <button type="button" id="btn-more-batch" class="more-action-card">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/>
+            <line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>
+          </svg>
+          <span>เลขหน้า/ลายน้ำ</span>
+        </button>
+        <label for="input-project-file" class="more-action-card" data-close-more="true" role="button" tabindex="0">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span>เปิดโปรเจกต์</span>
+        </label>
+        <button type="button" id="btn-more-save-project" class="more-action-card">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+            <polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+          </svg>
+          <span>บันทึกโปรเจกต์</span>
+        </button>
+        <button type="button" id="btn-more-install-app" class="more-action-card accent-card">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="5" y="2" width="14" height="20" rx="2"/>
+            <line x1="12" y1="18" x2="12.01" y2="18"/>
+            <path d="M12 7v6"/><polyline points="9 10 12 13 15 10"/>
+          </svg>
+          <span>เพิ่มลงหน้าจอโฮม</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS / iPadOS Add to Home Screen Guide Modal -->
+  <div id="ios-install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ios-install-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="ios-install-title">เพิ่มลงหน้าจอโฮม (Add to Home Screen)</h3>
+        <button type="button" id="btn-close-ios-install" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="ios-install-lead">ติดตั้ง <strong>PDF Layer Studio</strong> ไว้บนหน้าจอโฮมเพื่อเปิดใช้งานเต็มจอแบบแอป Native โดยไม่ต้องผ่านแถบเบราว์เซอร์:</p>
+        <ol class="ios-install-steps">
+          <li>แตะปุ่ม <strong>แชร์ (Share)</strong> <span class="ios-share-pill">⬆</span> ที่แถบด้านล่างของ Safari (หรือมุมขวาบนบน iPad)</li>
+          <li>เลื่อนลงแล้วเลือก <strong>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong></li>
+          <li>แตะปุ่ม <strong>เพิ่ม (Add)</strong> ที่มุมขวาบน — ไอคอนแอปจะปรากฏบนหน้าจอโฮมทันที</li>
+        </ol>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-ok-ios-install" class="btn btn-primary">เข้าใจแล้ว</button>
+      </div>
+    </div>
   </div>
 
   <!-- Full-Screen Page Grid Organizer Modal (Expand View for Many Pages) -->
@@ -555,7 +863,14 @@
           <div class="seg-group">
             <button type="button" id="btn-export-scope-all" class="seg-btn active" data-export-scope="all">ทุกหน้า</button>
             <button type="button" id="btn-export-scope-selected" class="seg-btn" data-export-scope="selected">เฉพาะหน้าที่เลือก</button>
+            <button type="button" id="btn-export-scope-custom" class="seg-btn" data-export-scope="custom">ระบุเลขหน้า</button>
           </div>
+        </div>
+
+        <div id="export-custom-range-field" class="form-field hidden">
+          <label for="export-custom-range">กำหนดเลขหน้า (เช่น 1,2,3 หรือ 1-5 หรือ 1,3-5)</label>
+          <input type="text" id="export-custom-range" placeholder="เช่น 1,2,3 หรือ 1-5" autocomplete="off" />
+          <small id="export-custom-range-hint" class="export-range-hint">คั่นหน้าด้วยจุลภาค (,) หรือใช้ขีด (-) สำหรับช่วงหน้า เช่น 1,2,3 หรือ 1-5</small>
         </div>
 
         <div class="form-field">

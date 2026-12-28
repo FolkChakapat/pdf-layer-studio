@@ -1,5 +1,48 @@
 # Project Log
 
+## 2026-12-28 — Single-Layer Multi-Stroke Ink Merging (Pen & Pen Highlighter)
+
+- Upgraded `draw` layers (`js/state.js`, `js/renderer.js`, `js/pdfEngine.js`, `js/interactions.js`) to a multi-stroke `strokes: [{ points, stroke, strokeWidth }, ...]` model via `getDrawLayerStrokes(layer)` while maintaining 100% backward compatibility with legacy single-stroke `layer.points` projects.
+- Consecutive pen strokes automatically merge into a single unlocked, visible `ปากกา / วาดเส้น` layer per page (and pen highlighter strokes merge into a single separate `ไฮไลต์ (ปากกา)` layer), each preserving individual stroke color and tip width, expanding the layer bounding box dynamically, and pushing per-stroke Undo snapshots.
+- Updated both Eraser modes to operate at the individual stroke level inside merged ink layers: `ลบทั้งเส้น` removes only the touched stroke(s), and `ลบเฉพาะจุด` splits only the touched stroke into sub-strokes inside the same single layer (removing the layer only when all strokes are erased).
+- Properties panel displays stroke count (`สไตล์เส้นวาด / ลายเซ็น (N เส้น)`) and applies color/tip-width edits across all strokes in the layer; live resize updates all SVG `<path>` elements together; high-DPI PDF export draws every stroke accurately.
+- Verified live at `http://127.0.0.1:8080` across pen merging, per-stroke Undo, whole-stroke & partial erasing, Properties, and pen highlighter merging (0 console errors).
+
+## 2026-12-28 — Dual-Mode Pen/Highlight Eraser & Distraction-Free Pen Writing
+
+- **Eraser Tool (`eraser`, shortcut `E`) replacing `ปิดทับ` (`whiteout`)** (`index.html`, `js/state.js`, `js/interactions.js`, `js/renderer.js`, `js/app.js`, `css/styles.css`):
+  - Scoped strictly to unlocked, visible pen (`draw`) and highlight (`highlight` / freehand highlighter) layers — never deletes text, images, shapes, or connectors.
+  - Supports two modes selectable via `#eraser-quick-options` (`state.eraserSettings.mode`):
+    - **Whole Stroke (`stroke`, default):** Removes any hit pen stroke or highlight layer immediately on sweep.
+    - **Partial (`partial`):** Subdivides and splits `draw` strokes precisely where the eraser brush passes (and splits unrotated highlight boxes horizontally), with adjustable brush size (`6–48px`), live `#eraser-cursor` ring, and single-step Undo support per sweep.
+- **No Bounding Box While Writing with Pen** (`js/interactions.js`, `js/state.js`, `js/renderer.js`, `css/styles.css`):
+  - Pen and freehand highlighter strokes are added with `selectAfter = false` and active selection is cleared when entering `draw`, `eraser`, or `highlight (pen)` mode; stage CSS suppresses hover frames and selection handles while writing/erasing (strokes remain fully selectable and editable via the Select tool).
+- **Contextual Tool Options Bar (`#tool-options-bar`) & Mobile Topbar Polish:** Extracted Highlight, Eraser, and Pen quick settings out of `.toolstrip` into `#tool-options-bar` so Mobile displays tool settings immediately above `.toolstrip` without horizontal scrolling (and Desktop/Tablet show it cleanly below `.toolstrip`); marked `#btn-install-app-topbar` as `desktop-only` so `beforeinstallprompt` never clips the Mobile `Export PDF` button (`index.html`, `css/styles.css`, `js/renderer.js`).
+- **Floating Mobile/Tablet Page Switcher Pill (`#adaptive-page-switcher`):** Added an on-canvas `‹ หน้า X / Y ›` pill at the top-center of `.editor-center` on Mobile and Tablet for immediate 1-tap previous/next page switching and opening the Pages Bottom Sheet/Drawer (`index.html`, `css/styles.css`, `js/renderer.js`, `js/app.js`).
+- Verified live at `http://127.0.0.1:8080` (0 console errors).
+
+## 2026-12-28 — Highlight Pen/Shape Modes, Custom Export Page Ranges & Sticky Tool Toggle
+
+- **Highlight Shape & Pen Modes + Tip Size (`index.html`, `js/state.js`, `js/interactions.js`, `js/renderer.js`, `css/styles.css`):**
+  - Added dual modes to the Highlight tool (`state.highlightSettings.mode`: `'shape'` for rectangular boxes, `'pen'` for translucent freehand highlighter strokes) with inline color picker, eyedropper, and tip size slider (`6–48px`).
+  - Expanded Pen/Draw (`draw`) tip size slider to `1–32px` and Properties panel stroke width up to `64pt`; freehand highlight layers render with `🖍` badge and `สไตล์ปากกาไฮไลต์` inspector title and export cleanly via `pdfEngine.js`.
+  - Enabled centered multi-row wrapping on Desktop `.toolstrip` so active quick-options never overflow into sidebars.
+- **Custom Export Page Range (`index.html`, `js/app.js`, `js/pdfEngine.js`):**
+  - Added `ระบุเลขหน้า` (`custom`) scope in `#export-modal` supporting comma lists (`1,2,3`), ranges (`1-5`), and combinations (`1,3-5`) with live validation, matched-page preview, and exact ordered page export in `exportMergedPdf()`.
+- **Sticky Tool vs Auto-Reset Setting (`js/state.js`, `js/interactions.js`, `js/renderer.js`, `js/app.js`):**
+  - Added persistent `state.autoResetTool` (`localStorage: pdfStudio.autoResetTool`) defaulting to `false` (keep active tool until user switches manually) with a toggle button in the Toolstrip (`#btn-tool-lock-mode`) and More Actions sheet (`#btn-more-tool-lock`), plus a blur guard so finishing inline text editing doesn't spawn an unintended extra text layer.
+- Verified all 3 features live at `http://127.0.0.1:8080` with 0 console errors.
+
+## 2026-12-28 — Single-URL Adaptive Desktop/iPad/Mobile Layout & PWA Support
+
+- Implemented full-feature single-URL adaptive layouts in `index.html`, `css/styles.css`, `js/app.js`, and `js/renderer.js`:
+  - **Desktop (`> 1080px`):** Preserves the full 3-pane studio layout unchanged.
+  - **iPad / Tablet (`768px – 1080px`):** Full-width canvas with slide-over Left (Pages) and Right (tabbed Properties/Layers) drawers plus More Actions menu.
+  - **Mobile (`< 768px`):** Full-screen canvas (`100dvh` + safe-area insets), compact Topbar, thumb-reachable scrollable Toolstrip, 4-tab Bottom Navigation Bar with docked Bottom Sheets, and Floating Touch Selection Bar.
+- Added touch gestures and ergonomics in `js/interactions.js` and `css/styles.css`: 2-finger pinch-to-zoom & pan, single-finger background pan, touch double-tap inline text editing, long-press context menu, enlarged touch handle hit zones, `pointercancel` cleanup, and touch-friendly page reorder buttons.
+- Added PWA ("Add to Home Screen") support: `manifest.json`, `sw.js` (Network-First app-shell Service Worker), SVG + PNG icons in `icons/`, iOS Safari install guide modal, and updated `.github/workflows/deploy.yml` and `serve.py` to bundle and serve all PWA assets.
+- Verified across Desktop (`1440x900`), iPad (`820x1180`), and Mobile (`390x844`) viewports with zero console errors; added `wiki/responsive-pwa.md`.
+
 ## 2026-12-28 — Restrict `dev` to CI-Only & Record `cchokcha.workers.dev`
 
 - Updated `.github/workflows/deploy.yml` so pushes to `dev` run CI validation only (`node --check` + `cf deploy ./dist --dry-run`) without deploying a public preview URL.

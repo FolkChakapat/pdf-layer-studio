@@ -13,6 +13,7 @@ import {
   getSelectedPage,
   getSelectedLayer,
   getSelectedLayers,
+  getDrawLayerStrokes,
   getEffectivePageSize,
   canUndo,
   canRedo,
@@ -84,7 +85,7 @@ export function buildSmoothSvgPath(points, w, h) {
 function getLayerTypeBadge(layer) {
   if (layer.type === 'text') return 'T';
   if (layer.type === 'image') return '🖼';
-  if (layer.type === 'highlight') return '🖍';
+  if (layer.type === 'highlight' || (layer.type === 'draw' && layer.isHighlighter)) return '🖍';
   if (layer.type === 'draw') return '✎';
   if (layer.type === 'line') {
     if (layer.arrowStart === 'arrow' && layer.arrowEnd === 'arrow') return '⤢';
@@ -116,6 +117,64 @@ export function renderChrome() {
   if (btnExpandPages) btnExpandPages.disabled = state.pages.length === 0;
   if (zoomReadout) zoomReadout.textContent = `${Math.round(state.zoom * 100)}%`;
   if (statusCursor) statusCursor.textContent = `${Math.round(state.zoom * 100)}%`;
+
+  // Sync adaptive More Sheet controls & zoom readout
+  const moreZoomFit = document.getElementById('btn-more-zoom-fit');
+  const morePageGrid = document.getElementById('btn-more-page-grid');
+  const moreBatch = document.getElementById('btn-more-batch');
+  const moreSave = document.getElementById('btn-more-save-project');
+  if (moreZoomFit) moreZoomFit.textContent = `${Math.round(state.zoom * 100)}%`;
+  if (morePageGrid) morePageGrid.disabled = state.pages.length === 0;
+  if (moreBatch) moreBatch.disabled = state.pages.length === 0;
+  if (moreSave) moreSave.disabled = state.pages.length === 0;
+
+  // Sync Mobile Bottom Nav badges, Floating Page Switcher Pill & Floating Touch Selection Bar
+  const mobilePageBadge = document.getElementById('mobile-page-badge');
+  if (mobilePageBadge) mobilePageBadge.textContent = String(state.pages.length);
+
+  const selPage = getSelectedPage();
+  const selPageIdx = selPage ? state.pages.findIndex((p) => p.id === selPage.id) : -1;
+  const pageSwitcher = document.getElementById('adaptive-page-switcher');
+  const btnPagePrev = document.getElementById('btn-page-prev');
+  const btnPageNext = document.getElementById('btn-page-next');
+  const btnPageIndicator = document.getElementById('btn-page-indicator');
+  if (pageSwitcher) {
+    const hasPages = state.pages.length > 0;
+    pageSwitcher.classList.toggle('hidden', !hasPages);
+    if (hasPages) {
+      if (btnPageIndicator) {
+        btnPageIndicator.textContent = `หน้า ${selPageIdx + 1} / ${state.pages.length}`;
+      }
+      if (btnPagePrev) btnPagePrev.disabled = selPageIdx <= 0;
+      if (btnPageNext) btnPageNext.disabled = selPageIdx < 0 || selPageIdx >= state.pages.length - 1;
+    }
+  }
+  const selLayers = getSelectedLayers();
+  const layerCount = selPage ? selPage.layers.length : 0;
+  const mobileLayerBadge = document.getElementById('mobile-layer-badge');
+  const drawerLayerCount = document.getElementById('drawer-layer-count');
+  const mobilePropsDot = document.getElementById('mobile-props-dot');
+  if (mobileLayerBadge) mobileLayerBadge.textContent = String(layerCount);
+  if (drawerLayerCount) drawerLayerCount.textContent = String(layerCount);
+  if (mobilePropsDot) mobilePropsDot.classList.toggle('hidden', selLayers.length === 0);
+
+  const touchSelBar = document.getElementById('touch-selection-bar');
+  const btnTouchEditText = document.getElementById('btn-touch-edit-text');
+  const btnTouchDel = document.getElementById('btn-touch-del');
+  if (touchSelBar) {
+    const showBar = Boolean(selPage && selLayers.length > 0 && state.activeTool === 'select');
+    touchSelBar.classList.toggle('hidden', !showBar);
+    if (showBar && btnTouchEditText) {
+      const primary = selLayers.length === 1 ? selLayers[0] : null;
+      const canEditText = Boolean(
+        primary && !primary.locked && (primary.type === 'text' || SHAPE_TYPES.includes(primary.type))
+      );
+      btnTouchEditText.classList.toggle('hidden', !canEditText);
+    }
+    if (showBar && btnTouchDel) {
+      btnTouchDel.disabled = !selLayers.some((l) => !l.locked);
+    }
+  }
 
   // Direct tool buttons
   document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
@@ -158,9 +217,78 @@ export function renderChrome() {
     lineLabel.textContent = LINE_META[state.activeLineTool]?.label || 'ลูกศร';
   }
 
+  const toolOptionsBar = document.getElementById('tool-options-bar');
+  if (toolOptionsBar) {
+    const hasToolOptions = ['highlight', 'eraser', 'draw'].includes(state.activeTool);
+    toolOptionsBar.classList.toggle('hidden', !hasToolOptions);
+  }
+
+  const hlQuick = document.getElementById('highlight-quick-options');
+  if (hlQuick) {
+    const isHl = state.activeTool === 'highlight';
+    hlQuick.classList.toggle('hidden', !isHl);
+    const isPen = state.highlightSettings.mode === 'pen';
+    document.getElementById('btn-hl-mode-shape')?.classList.toggle('active', !isPen);
+    document.getElementById('btn-hl-mode-pen')?.classList.toggle('active', isPen);
+    document.getElementById('quick-hl-width-wrap')?.classList.toggle('hidden', !isPen);
+    const hlColor = document.getElementById('quick-hl-color');
+    const hlWidth = document.getElementById('quick-hl-width');
+    const hlWidthVal = document.getElementById('quick-hl-width-val');
+    if (hlColor && hlColor.value !== state.highlightSettings.color) {
+      hlColor.value = state.highlightSettings.color;
+    }
+    if (hlWidth && Number(hlWidth.value) !== state.highlightSettings.strokeWidth) {
+      hlWidth.value = String(state.highlightSettings.strokeWidth);
+    }
+    if (hlWidthVal) hlWidthVal.textContent = `${state.highlightSettings.strokeWidth}px`;
+  }
+
   const drawQuick = document.getElementById('draw-quick-options');
   if (drawQuick) {
     drawQuick.classList.toggle('hidden', state.activeTool !== 'draw');
+  }
+
+  const eraserQuick = document.getElementById('eraser-quick-options');
+  if (eraserQuick) {
+    const isEraser = state.activeTool === 'eraser';
+    eraserQuick.classList.toggle('hidden', !isEraser);
+    const isPartial = state.eraserSettings.mode === 'partial';
+    document.getElementById('btn-eraser-mode-stroke')?.classList.toggle('active', !isPartial);
+    document.getElementById('btn-eraser-mode-partial')?.classList.toggle('active', isPartial);
+    const erSize = document.getElementById('quick-eraser-size');
+    const erSizeVal = document.getElementById('quick-eraser-size-val');
+    if (erSize && Number(erSize.value) !== state.eraserSettings.size) {
+      erSize.value = String(state.eraserSettings.size);
+    }
+    if (erSizeVal) erSizeVal.textContent = `${state.eraserSettings.size}px`;
+  }
+  const eraserCursor = document.getElementById('eraser-cursor');
+  if (eraserCursor && state.activeTool !== 'eraser') {
+    eraserCursor.classList.add('hidden');
+  }
+
+  // Sync Sticky Tool / Auto-Reset toggle button (Toolstrip + More Sheet)
+  const btnToolLock = document.getElementById('btn-tool-lock-mode');
+  const toolLockLabel = document.getElementById('tool-lock-label');
+  const toolLockIcon = document.getElementById('tool-lock-icon');
+  const btnMoreToolLock = document.getElementById('btn-more-tool-lock');
+  const keepActive = !state.autoResetTool;
+  if (btnToolLock) {
+    btnToolLock.classList.toggle('keep-active', keepActive);
+    btnToolLock.title = keepActive
+      ? 'โหมดค้างเครื่องมือ (ค่าเริ่มต้น): ใช้งานต่อเนื่องจนกว่าจะสลับกลับเอง — คลิกเพื่อเปลี่ยนเป็นสลับกลับอัตโนมัติ'
+      : 'โหมดสลับกลับอัตโนมัติ: สลับกลับไปเครื่องมือเลือกหลังใช้งานแต่ละครั้ง — คลิกเพื่อเปลี่ยนเป็นค้างเครื่องมือ';
+  }
+  if (toolLockLabel) {
+    toolLockLabel.textContent = keepActive ? 'ค้างเครื่องมือ' : 'สลับกลับอัตโนมัติ';
+  }
+  if (toolLockIcon) {
+    toolLockIcon.innerHTML = keepActive
+      ? '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+      : '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>';
+  }
+  if (btnMoreToolLock) {
+    btnMoreToolLock.textContent = keepActive ? 'ค้างเครื่องมือไว้' : 'สลับกลับอัตโนมัติ';
   }
 
   const page = getSelectedPage();
@@ -191,9 +319,13 @@ export function renderChrome() {
     } else if (LINE_TYPES.includes(state.activeTool)) {
       hint = 'ลากจากจุดยึดสีฟ้าบนรูปร่างหนึ่งไปยังอีกรูปร่างหนึ่งเพื่อเชื่อมเส้น/ลูกศรอัตโนมัติ (รองรับตรง/หักมุม 90°/โค้ง)';
     } else if (state.activeTool === 'highlight') {
-      hint = 'ลากบนหน้าเอกสารเพื่อเพิ่มแถบไฮไลต์';
-    } else if (state.activeTool === 'whiteout') {
-      hint = 'ลากคลุมข้อความเดิมบน PDF เพื่อดูดสีพื้นหลังและปิดทับอัตโนมัติ';
+      hint = state.highlightSettings.mode === 'pen'
+        ? 'โหมดปากกาไฮไลต์: ลากเส้นอิสระบนหน้าเอกสารเพื่อเน้นข้อความ (ปรับสีและขนาดหัวปากกาได้ด้านบน)'
+        : 'โหมดกรอบไฮไลต์: ลากกรอบสี่เหลี่ยมคลุมข้อความที่ต้องการเน้น (สลับเป็นโหมดปากกาได้ด้านบน)';
+    } else if (state.activeTool === 'eraser') {
+      hint = state.eraserSettings.mode === 'partial'
+        ? 'ยางลบ (ลบเฉพาะจุด): ลากปาดเพื่อลบเฉพาะส่วนที่โดนบนเส้นปากกาหรือไฮไลต์'
+        : 'ยางลบ (ลบทั้งเส้น): ลากปาดโดนเส้นปากกาหรือไฮไลต์เพื่อลบทั้งเส้น (ไม่ลบข้อความ/รูปภาพ/รูปร่าง)';
     } else if (state.activeTool === 'draw') {
       hint = 'ลากเมาส์บนหน้าเอกสารเพื่อวาดเส้นอิสระหรือเซ็นลายเซ็น';
     }
@@ -386,6 +518,35 @@ export function renderLeftSidebar() {
 
     const actions = document.createElement('div');
     actions.className = 'page-card-actions';
+
+    // Touch-friendly page reorder buttons (shown on touch/tablet/mobile via CSS)
+    if (state.pages.length > 1) {
+      const reorderWrap = document.createElement('span');
+      reorderWrap.className = 'page-touch-reorder';
+
+      const btnMovePrev = document.createElement('button');
+      btnMovePrev.className = 'btn-icon-sm';
+      btnMovePrev.title = 'ย้ายหน้าขึ้น';
+      btnMovePrev.textContent = '↑';
+      btnMovePrev.disabled = index === 0;
+      btnMovePrev.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (index > 0) reorderPage(index, index - 1);
+      });
+
+      const btnMoveNext = document.createElement('button');
+      btnMoveNext.className = 'btn-icon-sm';
+      btnMoveNext.title = 'ย้ายหน้าลง';
+      btnMoveNext.textContent = '↓';
+      btnMoveNext.disabled = index === state.pages.length - 1;
+      btnMoveNext.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (index < state.pages.length - 1) reorderPage(index, index + 1);
+      });
+
+      reorderWrap.append(btnMovePrev, btnMoveNext);
+      actions.appendChild(reorderWrap);
+    }
 
     const btnRot = document.createElement('button');
     btnRot.className = 'btn-icon-sm';
@@ -670,14 +831,17 @@ function buildLayerContentEl(layer, zoom) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'layer-draw-svg');
     svg.setAttribute('viewBox', `0 0 ${Math.max(1, layer.width)} ${Math.max(1, layer.height)}`);
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', buildSmoothSvgPath(layer.points, layer.width, layer.height));
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', layer.stroke || '#1e293b');
-    path.setAttribute('stroke-width', String(layer.strokeWidth || 3));
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('stroke-linejoin', 'round');
-    svg.appendChild(path);
+    const strokes = getDrawLayerStrokes(layer);
+    for (const s of strokes) {
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', buildSmoothSvgPath(s.points, layer.width, layer.height));
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', s.stroke || layer.stroke || '#1e293b');
+      path.setAttribute('stroke-width', String(s.strokeWidth || layer.strokeWidth || 3));
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(path);
+    }
     return svg;
   }
 
@@ -749,7 +913,8 @@ export function renderStage() {
 
   stage.style.width = `${stageW}px`;
   stage.style.height = `${stageH}px`;
-  stage.className = `page-stage tool-${state.activeTool}`;
+  const hlPenClass = state.activeTool === 'highlight' && state.highlightSettings.mode === 'pen' ? ' highlight-pen-mode' : '';
+  stage.className = `page-stage tool-${state.activeTool}${hlPenClass}`;
 
   // Render Base PDF Canvas only when key changes
   const baseKey = `${page.id}:${page.sourceId || 'blank'}:${page.sourcePageIndex}:${page.rotation}:${page.baseVisible}:${zoom}`;
@@ -1967,8 +2132,11 @@ export function renderPropertiesPanel(forceRebuild = false) {
   } else if (layer.type === 'draw') {
     const drawGroup = document.createElement('div');
     drawGroup.className = 'prop-group';
+    const strokeCount = getDrawLayerStrokes(layer).length;
+    const baseTitle = layer.isHighlighter ? 'สไตล์ปากกาไฮไลต์' : 'สไตล์เส้นวาด / ลายเซ็น';
+    const drawTitle = strokeCount > 1 ? `${baseTitle} (${strokeCount} เส้น)` : baseTitle;
     drawGroup.innerHTML = `
-      <div class="prop-group-title">สไตล์เส้นวาด / ลายเซ็น</div>
+      <div class="prop-group-title">${drawTitle}</div>
       <div class="prop-grid-2">
         <div class="prop-field">
           <label>สีเส้น</label>
@@ -1979,15 +2147,23 @@ export function renderPropertiesPanel(forceRebuild = false) {
           </div>
         </div>
         <div class="prop-field">
-          <label>ความหนาเส้น (pt)</label>
-          <input class="prop-input" type="number" min="1" max="24" data-prop="strokeWidth" value="${layer.strokeWidth || 3}" />
+          <label>ขนาดหัวปากกา (pt)</label>
+          <input class="prop-input" type="number" min="1" max="64" data-prop="strokeWidth" value="${layer.strokeWidth || 3}" />
         </div>
       </div>
     `;
+    const applyAllStrokesPatch = (key, val, recordNow = false) => {
+      const strokes = getDrawLayerStrokes(layer);
+      const updatedStrokes = strokes.map((s) => ({ ...s, [key]: val }));
+      const rec = recordNow || !historyRecordedForCurrentDrag;
+      if (rec && !recordNow) historyRecordedForCurrentDrag = true;
+      updateLayer(page.id, layer.id, { [key]: val, strokes: updatedStrokes }, rec);
+    };
+
     const cInp = drawGroup.querySelector('[data-prop="stroke"]');
     cInp.addEventListener('input', () => {
       cInp.nextElementSibling.textContent = cInp.value;
-      bindProp('stroke', cInp.value, false);
+      applyAllStrokesPatch('stroke', cInp.value, false);
     });
     cInp.addEventListener('change', () => { historyRecordedForCurrentDrag = false; });
     drawGroup.querySelector('[data-eyedrop="stroke"]').addEventListener('click', (e) => {
@@ -1996,14 +2172,14 @@ export function renderPropertiesPanel(forceRebuild = false) {
         onPick: (hex) => {
           cInp.value = hex;
           cInp.nextElementSibling.textContent = hex;
-          bindProp('stroke', hex, true);
+          applyAllStrokesPatch('stroke', hex, true);
         },
       });
     });
 
     const wInp = drawGroup.querySelector('[data-prop="strokeWidth"]');
     wInp.addEventListener('input', () => {
-      bindProp('strokeWidth', Math.max(1, parseFloat(wInp.value) || 2), false);
+      applyAllStrokesPatch('strokeWidth', Math.max(1, parseFloat(wInp.value) || 2), false);
     });
     wInp.addEventListener('change', () => { historyRecordedForCurrentDrag = false; });
 

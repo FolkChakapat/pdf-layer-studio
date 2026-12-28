@@ -106,6 +106,7 @@ html, body {
   flex-direction: column;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
 }
 
 /* Topbar */
@@ -618,14 +619,16 @@ html, body {
 }
 
 .toolstrip {
-  height: var(--toolstrip-h);
+  min-height: var(--toolstrip-h);
+  height: auto;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  padding: 0 10px;
-  gap: 3px;
+  padding: 5px 10px;
+  gap: 4px 3px;
   flex-shrink: 0;
   position: relative;
   z-index: 30;
@@ -773,10 +776,75 @@ html, body {
   color: #c7d2fe;
 }
 
+.tool-options-bar {
+  min-height: 40px;
+  background: #1a1e2a;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 12px;
+  gap: 10px;
+  flex-shrink: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  z-index: 28;
+  -webkit-overflow-scrolling: touch;
+}
+.tool-options-bar::-webkit-scrollbar {
+  display: none;
+}
+
 .draw-quick-options {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  flex-shrink: 0;
+  margin: 0 auto;
+}
+
+.hl-mode-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+}
+
+.hl-mode-seg .seg-btn {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.tool-lock-btn {
+  font-size: 11.5px;
+  padding: 0 9px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.tool-lock-btn.keep-active {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(99, 102, 241, 0.45);
+  color: #c7d2fe;
+}
+
+.btn-sm-toggle {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.export-range-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.export-range-hint.is-error {
+  color: #f87171;
 }
 
 .inline-opt {
@@ -916,8 +984,46 @@ kbd {
 .page-stage.tool-elbowArrow,
 .page-stage.tool-curvedArrow,
 .page-stage.tool-highlight,
-.page-stage.tool-whiteout,
 .page-stage.tool-draw { cursor: crosshair; }
+.page-stage.tool-eraser { cursor: none; }
+
+/* Distraction-free writing & erasing: hide bounding boxes, hover frames, and handles on stage */
+.page-stage.tool-draw .stage-layer,
+.page-stage.tool-eraser .stage-layer,
+.page-stage.highlight-pen-mode .stage-layer {
+  pointer-events: none;
+}
+.page-stage.tool-draw .stage-layer.selected,
+.page-stage.tool-draw .stage-layer.multi-selected,
+.page-stage.tool-draw .stage-layer:hover,
+.page-stage.tool-eraser .stage-layer.selected,
+.page-stage.tool-eraser .stage-layer.multi-selected,
+.page-stage.tool-eraser .stage-layer:hover,
+.page-stage.highlight-pen-mode .stage-layer.selected,
+.page-stage.highlight-pen-mode .stage-layer.multi-selected,
+.page-stage.highlight-pen-mode .stage-layer:hover {
+  outline: none !important;
+}
+.page-stage.tool-draw .selection-handles,
+.page-stage.tool-eraser .selection-handles,
+.page-stage.highlight-pen-mode .selection-handles {
+  display: none !important;
+}
+
+/* Live Eraser Brush Circle */
+.eraser-cursor {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  z-index: 10000;
+}
+.eraser-cursor.mode-partial {
+  border-style: dashed;
+}
 
 .canvas-viewport.panning-ready { cursor: grab !important; }
 .canvas-viewport.panning-ready * { cursor: grab !important; }
@@ -2265,4 +2371,920 @@ body.resizing-col * {
   .brand-sub { display: none; }
   .btn { padding: 0 8px; font-size: 12px; }
   .tool-btn { padding: 0 8px; font-size: 11.5px; }
+}
+
+/* ==========================================================================
+   Adaptive Multi-Platform Layout System (Desktop / iPad & Tablet / Mobile)
+   ========================================================================== */
+
+/* Desktop defaults: hide mobile/tablet-only adaptive chrome */
+.adaptive-only,
+.mobile-bottom-nav,
+.drawer-backdrop,
+.adaptive-page-switcher,
+.touch-selection-bar,
+.more-actions-sheet {
+  display: none;
+}
+
+.page-touch-reorder {
+  display: none;
+}
+
+/* iOS Install Modal Typography */
+.ios-install-lead {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.ios-install-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ios-share-pill {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  color: #c7d2fe;
+  font-size: 12px;
+  vertical-align: middle;
+}
+
+/* Touch Ergonomics (iPad, iPhone, Android Tablets & Phones — coarse pointer) */
+@media (pointer: coarse) {
+  .page-stage {
+    touch-action: none;
+  }
+
+  .canvas-viewport {
+    touch-action: pan-x pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Generous touch hit areas for resize, rotate, and connector handles while keeping visual size crisp */
+  .handle {
+    width: 14px;
+    height: 14px;
+    border-width: 2px;
+    border-radius: 3px;
+  }
+  .handle::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+  .handle-nw { top: -7px; left: -7px; }
+  .handle-n  { top: -7px; left: calc(50% - 7px); }
+  .handle-ne { top: -7px; right: -7px; }
+  .handle-e  { top: calc(50% - 7px); right: -7px; }
+  .handle-se { bottom: -7px; right: -7px; }
+  .handle-s  { bottom: -7px; left: calc(50% - 7px); }
+  .handle-sw { bottom: -7px; left: -7px; }
+  .handle-w  { top: calc(50% - 7px); left: -7px; }
+
+  .handle-rotate {
+    width: 20px;
+    height: 20px;
+    top: -38px;
+  }
+  .handle-rotate::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  .handle-rotate-stem {
+    top: -22px;
+    height: 22px;
+  }
+
+  .handle-endpoint {
+    width: 18px;
+    height: 18px;
+    margin-left: -9px;
+    margin-top: -9px;
+  }
+  .handle-endpoint::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+
+  .crop-handle {
+    width: 18px;
+    height: 18px;
+  }
+  .crop-handle::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  .crop-nw { top: -9px; left: -9px; }
+  .crop-ne { top: -9px; right: -9px; }
+  .crop-se { bottom: -9px; right: -9px; }
+  .crop-sw { bottom: -9px; left: -9px; }
+
+  .page-card-actions {
+    opacity: 1;
+  }
+
+  .page-touch-reorder {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+  }
+}
+
+/* Shared Tablet + Mobile Adaptive Styles (<= 1080px) */
+@media (max-width: 1080px) {
+  .desktop-only {
+    display: none !important;
+  }
+
+  .adaptive-only {
+    display: inline-flex;
+  }
+
+  .topbar {
+    padding: 0 10px;
+    padding-top: env(safe-area-inset-top, 0px);
+    height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+    overflow: hidden;
+  }
+
+  .resizer-v,
+  .resizer-h {
+    display: none !important;
+  }
+
+  .studio-main {
+    position: relative;
+  }
+
+  /* Always show touch-friendly page reorder buttons on tablet/mobile */
+  .page-touch-reorder {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+  }
+  .page-card-actions {
+    opacity: 1;
+  }
+
+  /* Backdrop behind slide-over drawers & bottom sheets */
+  .drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(6, 8, 13, 0.56);
+    backdrop-filter: blur(2px);
+    z-index: 240;
+    opacity: 1;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.hidden {
+    display: none !important;
+  }
+
+  /* Toolstrip: smooth horizontal scrolling without clipping popovers */
+  .toolstrip {
+    height: var(--toolstrip-h);
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding: 0 10px;
+    gap: 4px;
+    z-index: 210;
+    -webkit-overflow-scrolling: touch;
+  }
+  .toolstrip::-webkit-scrollbar {
+    display: none;
+  }
+  .tool-btn {
+    height: 36px;
+    padding: 0 10px;
+    flex-shrink: 0;
+  }
+  .tool-popover {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
+    z-index: 420;
+  }
+
+  /* Right Drawer Segmented Tab Switcher (Properties / Layers) */
+  .right-drawer-tabs {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+  .right-tab-seg {
+    flex: 1;
+  }
+  .right-tab-seg .seg-btn {
+    height: 32px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    background: rgba(255, 255, 255, 0.14);
+    color: inherit;
+  }
+
+  .sidebar-right[data-active-tab="properties"] #layers-section {
+    display: none;
+  }
+  .sidebar-right[data-active-tab="properties"] #properties-section {
+    flex: 1 1 auto !important;
+    flex-basis: auto !important;
+  }
+  .sidebar-right[data-active-tab="layers"] #properties-section {
+    display: none;
+  }
+  .sidebar-right[data-active-tab="layers"] #layers-section {
+    flex: 1 1 auto !important;
+  }
+
+  .editor-center {
+    position: relative;
+  }
+
+  /* Floating Page Switcher Pill (Prev / Page X of Y / Next) on Tablet & Mobile */
+  .adaptive-page-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    position: absolute;
+    top: calc(var(--toolstrip-h) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(22, 25, 34, 0.9);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 3px 4px;
+    box-shadow: var(--shadow-md);
+    z-index: 150;
+  }
+  .tool-options-bar:not(.hidden) ~ .adaptive-page-switcher {
+    top: calc(var(--toolstrip-h) + 52px);
+  }
+  .page-switch-btn {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-primary);
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 0.14s ease, opacity 0.14s ease;
+  }
+  .page-switch-btn:hover:not(:disabled),
+  .page-switch-btn:active:not(:disabled) {
+    background: var(--bg-surface-hover);
+  }
+  .page-switch-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+  .page-switch-indicator {
+    height: 30px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+  .page-switch-indicator:hover,
+  .page-switch-indicator:active {
+    background: var(--bg-surface-hover);
+  }
+
+  /* Floating Touch Selection Quick Bar */
+  .touch-selection-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    position: absolute;
+    bottom: 38px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(22, 25, 34, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 4px 6px;
+    box-shadow: var(--shadow-md);
+    z-index: 160;
+    max-width: calc(100vw - 20px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .touch-selection-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .touch-sel-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .touch-sel-btn:hover,
+  .touch-sel-btn:active {
+    background: var(--bg-surface-hover);
+  }
+  .touch-sel-btn.danger {
+    color: #f87171;
+  }
+
+  /* More Actions Sheet / Popover */
+  .more-actions-sheet {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    right: 12px;
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 8px);
+    width: 340px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 88px);
+    background: var(--bg-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow-md);
+    z-index: 320;
+    overflow: hidden;
+  }
+  .more-actions-sheet.hidden {
+    display: none !important;
+  }
+  .more-actions-sheet .sheet-handle-bar {
+    display: none;
+  }
+  .more-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .more-sheet-body {
+    padding: 12px 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .more-sheet-zoom-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+  }
+  .more-row-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+  .more-sheet-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .more-action-card {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .more-action-card:hover:not(:disabled),
+  .more-action-card:active:not(:disabled) {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+  }
+  .more-action-card:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .more-action-card.accent-card {
+    background: var(--accent-soft);
+    border-color: rgba(99, 102, 241, 0.45);
+    color: #c7d2fe;
+  }
+
+  /* Responsive Modals */
+  .modal-backdrop {
+    padding: 12px;
+  }
+  .modal-card {
+    max-height: calc(100dvh - 24px);
+    display: flex;
+    flex-direction: column;
+  }
+  .modal-body {
+    overflow-y: auto;
+  }
+  .page-grid-backdrop {
+    padding: 10px;
+  }
+  .page-grid-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .page-grid-body {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  /* Slightly larger buttons in panels for comfortable touch taps */
+  .btn-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .btn-icon-sm {
+    width: 28px;
+    height: 28px;
+  }
+  .prop-input,
+  .prop-select,
+  .prop-textarea {
+    padding: 7px 9px;
+    font-size: 13px;
+  }
+  .layer-row {
+    padding: 8px 10px;
+  }
+  .layer-toggle-btn {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* ==========================================================================
+   iPad / Tablet Mode (768px – 1080px): Slide-Over Left & Right Drawers
+   ========================================================================== */
+@media (min-width: 768px) and (max-width: 1080px) {
+  .sheet-handle-bar {
+    display: none !important;
+  }
+
+  .tablet-drawer-btn.active {
+    background: var(--accent-soft);
+    color: #c7d2fe;
+    border-color: rgba(99, 102, 241, 0.45);
+  }
+
+  .sidebar-left {
+    position: fixed;
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+    bottom: 0;
+    left: 0;
+    width: 300px !important;
+    max-width: 82vw;
+    z-index: 280;
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.55);
+    transform: translateX(-105%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .sidebar-left.drawer-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-right {
+    position: fixed;
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+    bottom: 0;
+    right: 0;
+    width: 336px !important;
+    max-width: 86vw;
+    z-index: 280;
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
+    transform: translateX(105%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .sidebar-right.drawer-open {
+    transform: translateX(0);
+  }
+
+  .page-stage-wrapper {
+    padding: 24px;
+  }
+}
+
+/* ==========================================================================
+   Mobile Mode (< 768px): Full-Screen Canvas + Bottom Nav + Bottom Sheets
+   ========================================================================== */
+@media (max-width: 767px) {
+  :root {
+    --topbar-h: 50px;
+    --toolstrip-h: 46px;
+    --mobile-nav-h: 58px;
+  }
+
+  /* Hide tablet side-drawer buttons on mobile (bottom nav handles panels) */
+  .tablet-drawer-btn {
+    display: none !important;
+  }
+
+  .brand-text {
+    display: none;
+  }
+  .brand-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .topbar {
+    padding: 0 8px;
+    padding-top: env(safe-area-inset-top, 0px);
+    gap: 4px;
+  }
+  .topbar-left,
+  .topbar-center,
+  .topbar-right,
+  .topbar-group {
+    gap: 4px;
+  }
+
+  /* Compact Zoom pill on mobile: keep readout tap-to-fit, move +/- into More sheet */
+  #btn-zoom-in,
+  #btn-zoom-out,
+  .topbar-center .divider-v {
+    display: none;
+  }
+  .zoom-readout {
+    min-width: 44px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  /* Compact buttons on mobile topbar */
+  #btn-import-pdf .btn-label-text {
+    display: none;
+  }
+  #btn-import-pdf {
+    width: 34px;
+    padding: 0;
+  }
+  #btn-export-pdf {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  #btn-export-pdf .btn-label-export {
+    display: inline;
+  }
+
+  /* Put Contextual Tool Options Bar + Toolstrip neatly at bottom (above Mobile Bottom Nav) for thumb reach */
+  .editor-center {
+    position: relative;
+  }
+  .canvas-viewport {
+    order: 1;
+  }
+  .tool-options-bar {
+    order: 2;
+    min-height: 42px;
+    border-bottom: none;
+    border-top: 1px solid var(--border-strong);
+    background: rgba(24, 28, 39, 0.98);
+    padding: 5px 10px;
+    z-index: 205;
+  }
+  .tool-options-bar .inline-opt input[type="range"] {
+    width: 82px;
+  }
+  .toolstrip {
+    order: 3;
+    border-bottom: none;
+    border-top: 1px solid var(--border-subtle);
+    padding: 0 8px;
+    gap: 3px;
+  }
+  .tool-btn {
+    height: 36px;
+    padding: 0 9px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
+  .statusbar {
+    display: none;
+  }
+
+  .page-stage-wrapper {
+    padding: 52px 12px 60px;
+  }
+
+  .adaptive-page-switcher,
+  .tool-options-bar:not(.hidden) ~ .adaptive-page-switcher {
+    top: 10px;
+  }
+
+  /* Empty Welcome Card adapted cleanly for phone screens */
+  .empty-stage {
+    padding: 14px;
+    width: 100%;
+  }
+  .drop-card {
+    padding: 22px 16px;
+    border-radius: 14px;
+  }
+  .drop-icon {
+    width: 54px;
+    height: 54px;
+    margin-bottom: 10px;
+  }
+  .drop-card h2 {
+    font-size: 16px;
+  }
+  .drop-card p {
+    font-size: 12.5px;
+    margin-bottom: 16px;
+  }
+  .drop-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .drop-actions .btn {
+    height: 38px;
+    width: 100%;
+  }
+  .shortcut-hints {
+    display: none;
+  }
+  .autosave-recovery {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .autosave-recovery-actions {
+    justify-content: flex-end;
+  }
+
+  /* Floating Touch Selection Bar sits neatly above the Toolstrip */
+  .touch-selection-bar {
+    bottom: calc(var(--toolstrip-h) + 10px);
+  }
+
+  /* Sheet Grab Handle */
+  .sheet-handle-bar {
+    display: flex !important;
+    justify-content: center;
+    align-items: center;
+    padding: 8px 0 4px;
+    flex-shrink: 0;
+  }
+  .sheet-handle-bar span {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+
+  /* Both Sidebars + More Sheet become smooth Bottom Sheets docked above Mobile Bottom Nav */
+  .sidebar-left,
+  .sidebar-right {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    width: 100% !important;
+    max-width: 100%;
+    height: 64dvh;
+    max-height: calc(100dvh - var(--topbar-h) - var(--mobile-nav-h) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 12px);
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid var(--border-strong);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.65);
+    z-index: 300;
+    transform: translateY(115%);
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    padding-bottom: 0;
+  }
+  .sidebar-left.drawer-open,
+  .sidebar-right.drawer-open {
+    transform: translateY(0);
+  }
+
+  /* Pages List in Mobile Bottom Sheet uses a clean 2-column thumbnail grid */
+  .pages-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-content: start;
+  }
+  .pages-list .empty-sidebar-hint {
+    grid-column: 1 / -1;
+  }
+
+  /* More Actions Sheet becomes a Bottom Sheet docked above Mobile Bottom Nav */
+  .more-actions-sheet {
+    top: auto;
+    right: 0;
+    left: 0;
+    bottom: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px));
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - var(--topbar-h) - var(--mobile-nav-h) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 12px);
+    border-radius: 18px 18px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding-bottom: 0;
+    z-index: 300;
+  }
+  .more-actions-sheet .sheet-handle-bar {
+    display: flex !important;
+  }
+
+  /* Mobile Bottom Navigation Bar stays visible above sheets for 1-tap tab switching */
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    height: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+    position: relative;
+    z-index: 340;
+  }
+  .mobile-nav-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 500;
+    cursor: pointer;
+    position: relative;
+    padding: 4px 2px;
+    transition: color 0.14s ease;
+  }
+  .mobile-nav-btn.active {
+    color: #a5b4fc;
+  }
+  .mobile-nav-btn.active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 22%;
+    right: 22%;
+    height: 2px;
+    border-radius: 0 0 4px 4px;
+    background: var(--accent);
+  }
+  .mobile-nav-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mobile-nav-badge {
+    position: absolute;
+    top: -5px;
+    right: -12px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--bg-surface-hover);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-size: 9.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mobile-nav-btn.active .mobile-nav-badge {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .mobile-nav-dot {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--bg-panel);
+  }
+
+  /* Prevent iOS Safari auto-zoom on focused form fields */
+  .prop-input,
+  .prop-select,
+  .prop-textarea,
+  .form-field input[type="text"],
+  .form-field input[type="number"] {
+    font-size: 16px;
+  }
+
+  .prop-grid-2 {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  /* Toast positioned above mobile bottom nav + toolstrip */
+  .toast-container {
+    bottom: calc(var(--mobile-nav-h) + var(--toolstrip-h) + env(safe-area-inset-bottom, 0px) + 12px);
+    width: calc(100vw - 24px);
+  }
+  .toast {
+    text-align: center;
+    max-width: 100%;
+  }
+
+  /* Full-Screen Page Grid on Mobile */
+  .page-grid-backdrop {
+    padding: 0;
+  }
+  .page-grid-shell {
+    border-radius: 0;
+    border: none;
+  }
+  .page-grid-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .page-grid-controls .inline-opt,
+  .page-grid-controls .divider-v {
+    display: none;
+  }
+  .page-grid-body {
+    --grid-card-w: 136px;
+    padding: 10px;
+    gap: 10px;
+  }
+  .page-grid-footer {
+    display: none;
+  }
 }

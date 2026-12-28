@@ -14,8 +14,8 @@ PDF Layer Studio deploys as an assets-only **Cloudflare Worker (Workers Static A
 - **`cloudflare.config.ts`**: Configures Worker name `pdf-layer-studio`, `workersDev: true`, `previewUrls: true`, and full `observability` (logs + traces).
   - **Design note:** Exports a plain configuration object (`export default { ... }`) rather than importing `defineConfig` from `"cf/config"` so global `cf` in CI can load the config without requiring `package.json` or local `node_modules`.
 - **`.github/workflows/deploy.yml`**:
-  1. Validates every file in `js/*.js` using `node --check`.
-  2. Packages only web runtime files (`index.html`, `css/`, `js/`) into `dist/` (excluding `serve.py`, `README.md`, `wiki/`, and repo metadata).
+  1. Validates every file in `js/*.js` and `sw.js` using `node --check`.
+  2. Packages only web runtime files (`index.html`, `manifest.json`, `sw.js`, `css/`, `js/`, `icons/`) into `dist/` (excluding `serve.py`, `README.md`, `wiki/`, and repo metadata).
   3. Installs `cf` globally on Node.js 24 and runs:
      - **Push to `dev` or Pull Requests (`staging`, `prod`):** `cf deploy ./dist --dry-run` (CI validation only, no secrets needed, no public deployment).
      - **Push to `staging`:** `cf previews deploy ./dist --preview-name staging` → Staging Preview URL.

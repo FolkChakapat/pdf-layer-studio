@@ -33,7 +33,7 @@ jobs:
 
       - name: Validate JavaScript syntax
         run: |
-          for f in js/*.js; do
+          for f in js/*.js sw.js; do
             echo "Checking $f..."
             node --check "$f"
           done
@@ -42,8 +42,8 @@ jobs:
         run: |
           rm -rf dist
           mkdir -p dist
-          cp index.html dist/
-          cp -r css js dist/
+          cp index.html manifest.json sw.js dist/
+          cp -r css js icons dist/
 
       - name: Install Cloudflare CLI (cf)
         run: npm install --global cf

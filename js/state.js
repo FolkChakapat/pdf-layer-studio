@@ -23,6 +23,23 @@ export function createId(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${uidCounter.toString(36)}`;
 }
 
+export function getDrawLayerStrokes(layer) {
+  if (!layer || layer.type !== 'draw') return [];
+  if (Array.isArray(layer.strokes) && layer.strokes.length > 0) {
+    return layer.strokes;
+  }
+  if (Array.isArray(layer.points) && layer.points.length > 0) {
+    return [
+      {
+        points: layer.points,
+        stroke: layer.stroke || '#1e293b',
+        strokeWidth: layer.strokeWidth || 3,
+      },
+    ];
+  }
+  return [];
+}
+
 export function getEffectivePageSize(page) {
   if (!page) return { width: 595.28, height: 841.89 };
   const rot = ((page.rotation || 0) % 360 + 360) % 360;
@@ -140,6 +157,14 @@ function loadRecentColors() {
   return defaults;
 }
 
+function loadAutoResetTool() {
+  try {
+    return localStorage.getItem('pdfStudio.autoResetTool') === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
 export const state = {
   /** @type {Record<string, { id: string, name: string, color: string, bytes: Uint8Array, pageCount: number }>} */
   sources: {},
@@ -178,6 +203,21 @@ export const state = {
     color: '#1e293b',
     strokeWidth: 3,
   },
+
+  highlightSettings: {
+    mode: 'shape', // 'shape' | 'pen'
+    color: '#fde047',
+    strokeWidth: 18,
+    opacity: 0.45,
+  },
+
+  eraserSettings: {
+    mode: 'stroke', // 'stroke' (default: erase whole stroke/highlight) | 'partial' (erase touched portion)
+    size: 16,
+  },
+
+  /** false (default) = keep active tool until user switches manually; true = auto-reset to Select after use */
+  autoResetTool: loadAutoResetTool(),
 
   historyPast: [],
   historyFuture: [],
@@ -1177,9 +1217,44 @@ export function setActiveTool(tool) {
   if (LINE_TYPES.includes(tool)) {
     state.activeLineTool = tool;
   }
-  if (state.activeTool === tool) return;
+  if (tool === 'draw' || tool === 'eraser' || (tool === 'highlight' && state.highlightSettings.mode === 'pen')) {
+    state.selectedLayerId = null;
+    state.selectedLayerIds = [];
+  }
+  if (state.activeTool === tool) {
+    notify('tool');
+    return;
+  }
   state.activeTool = tool;
   notify('tool');
+}
+
+export function setHighlightMode(mode) {
+  state.highlightSettings.mode = mode === 'pen' ? 'pen' : 'shape';
+  if (state.highlightSettings.mode === 'pen' && state.activeTool === 'highlight') {
+    state.selectedLayerId = null;
+    state.selectedLayerIds = [];
+  }
+  notify('tool');
+}
+
+export function setEraserMode(mode) {
+  state.eraserSettings.mode = mode === 'partial' ? 'partial' : 'stroke';
+  notify('tool');
+}
+
+export function setAutoResetTool(enabled) {
+  state.autoResetTool = Boolean(enabled);
+  try {
+    localStorage.setItem('pdfStudio.autoResetTool', String(state.autoResetTool));
+  } catch (_) { /* ignore */ }
+  notify('tool');
+}
+
+export function maybeResetToolAfterUse() {
+  if (state.autoResetTool) {
+    setActiveTool('select');
+  }
 }
 
 export function setZoom(z) {

@@ -2,7 +2,7 @@
  * PDF.js rendering cache + pdf-lib Merge & High-DPI Layer Export Engine.
  */
 
-import { state, SHAPE_TYPES, createId, nextSourceColor, pushHistory, notify, getEffectivePageSize } from './state.js';
+import { state, SHAPE_TYPES, createId, nextSourceColor, pushHistory, notify, getDrawLayerStrokes, getEffectivePageSize } from './state.js';
 import { drawShapeOnCanvas, drawConnectorOnCanvas } from './shapes.js';
 
 const PDFJS_CDN_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
@@ -562,28 +562,34 @@ export async function drawPageLayersToContext(page, ctx) {
         const y = startY + idx * lineHeight;
         ctx.fillText(line, drawX, y);
       });
-    } else if (layer.type === 'draw' && Array.isArray(layer.points) && layer.points.length > 0) {
-      ctx.strokeStyle = layer.stroke || '#1e293b';
-      ctx.lineWidth = layer.strokeWidth || 3;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    } else if (layer.type === 'draw') {
+      const strokes = getDrawLayerStrokes(layer);
+      for (const s of strokes) {
+        if (!Array.isArray(s.points) || s.points.length === 0) continue;
+        const sw = s.strokeWidth || layer.strokeWidth || 3;
+        const col = s.stroke || layer.stroke || '#1e293b';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = sw;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-      const pts = layer.points.map((p) => ({ x: p.nx * w, y: p.ny * h }));
-      ctx.beginPath();
-      if (pts.length === 1) {
-        ctx.arc(pts[0].x, pts[0].y, (layer.strokeWidth || 3) / 2, 0, Math.PI * 2);
-        ctx.fillStyle = layer.stroke || '#1e293b';
-        ctx.fill();
-      } else {
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length - 1; i++) {
-          const midX = (pts[i].x + pts[i + 1].x) / 2;
-          const midY = (pts[i].y + pts[i + 1].y) / 2;
-          ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+        const pts = s.points.map((p) => ({ x: p.nx * w, y: p.ny * h }));
+        ctx.beginPath();
+        if (pts.length === 1) {
+          ctx.arc(pts[0].x, pts[0].y, sw / 2, 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
+        } else {
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length - 1; i++) {
+            const midX = (pts[i].x + pts[i + 1].x) / 2;
+            const midY = (pts[i].y + pts[i + 1].y) / 2;
+            ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+          }
+          const last = pts[pts.length - 1];
+          ctx.lineTo(last.x, last.y);
+          ctx.stroke();
         }
-        const last = pts[pts.length - 1];
-        ctx.lineTo(last.x, last.y);
-        ctx.stroke();
       }
     }
 
@@ -623,9 +629,11 @@ export async function exportMergedPdf({ dpiScale = 3, pageIds = null, onProgress
   const outDoc = await PDFDocument.create();
   const sourcePdfLibCache = new Map();
 
-  const targetPages = Array.isArray(pageIds) && pageIds.length > 0
-    ? state.pages.filter((p) => pageIds.includes(p.id))
-    : state.pages;
+  let targetPages = state.pages;
+  if (Array.isArray(pageIds) && pageIds.length > 0) {
+    const pageById = new Map(state.pages.map((p) => [p.id, p]));
+    targetPages = pageIds.map((id) => pageById.get(id)).filter(Boolean);
+  }
   const total = targetPages.length;
 
   for (let i = 0; i < total; i++) {
