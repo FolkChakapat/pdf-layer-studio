@@ -4,6 +4,7 @@
 
 - Updated `.github/workflows/deploy.yml` so pushes to `dev` run CI validation only (`node --check` + `cf deploy ./dist --dry-run`) without deploying a public preview URL.
 - Kept `staging` deploying to the `staging` Preview URL (`https://staging-pdf-layer-studio.cchokcha.workers.dev`) and `prod` deploying to the Production URL (`https://pdf-layer-studio.cchokcha.workers.dev`).
+- Updated `README.md` Live Demo link to the Cloudflare Workers Production URL (`https://pdf-layer-studio.cchokcha.workers.dev`).
 - Updated `wiki/index.md` and `wiki/ci-cd-deployment.md` with the new `cchokcha.workers.dev` subdomain and CI-only `dev` policy.
 
 ## 2026-12-28 — Branch Model & Cloudflare Workers Static Assets CI/CD
