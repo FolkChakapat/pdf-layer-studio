@@ -698,13 +698,18 @@ export function updateConnectorNodeSvg(node, layer, zoom) {
     strokeWidth: sw,
     arrowStart: layer.arrowStart,
     arrowEnd: layer.arrowEnd,
+    curveStyle: layer.curveStyle || 'arch',
     curveOffset: layer.curveOffset,
+    cp1Offset: layer.cp1Offset,
+    cp2Offset: layer.cp2Offset,
   });
 
   const hitPath = svg.querySelector('.connector-hit-area');
   const mainPath = svg.querySelector('.connector-main-line');
   const headStart = svg.querySelector('.connector-head-start');
   const headEnd = svg.querySelector('.connector-head-end');
+  const guide1 = svg.querySelector('.connector-guide-1');
+  const guide2 = svg.querySelector('.connector-guide-2');
 
   if (hitPath) {
     hitPath.setAttribute('d', geom.hitD);
@@ -742,9 +747,35 @@ export function updateConnectorNodeSvg(node, layer, zoom) {
     }
   }
 
+  const isFreeCurveSelected =
+    node.classList.contains('selected') &&
+    (layer.route || 'straight') === 'curved' &&
+    (layer.curveStyle || 'arch') === 'free' &&
+    geom.cp1 &&
+    geom.cp2;
+  if (guide1 && guide2) {
+    if (isFreeCurveSelected) {
+      guide1.setAttribute('x1', String(lx1));
+      guide1.setAttribute('y1', String(ly1));
+      guide1.setAttribute('x2', String(geom.cp1.x));
+      guide1.setAttribute('y2', String(geom.cp1.y));
+      guide1.style.display = '';
+      guide2.setAttribute('x1', String(lx2));
+      guide2.setAttribute('y1', String(ly2));
+      guide2.setAttribute('x2', String(geom.cp2.x));
+      guide2.setAttribute('y2', String(geom.cp2.y));
+      guide2.style.display = '';
+    } else {
+      guide1.style.display = 'none';
+      guide2.style.display = 'none';
+    }
+  }
+
   const hStart = node.querySelector('[data-handle="endpoint-start"]');
   const hEnd = node.querySelector('[data-handle="endpoint-end"]');
   const hCurve = node.querySelector('[data-handle="curve-bend"]');
+  const hCp1 = node.querySelector('[data-handle="curve-cp1"]');
+  const hCp2 = node.querySelector('[data-handle="curve-cp2"]');
   if (hStart) {
     hStart.style.left = `${lx1 * zoom}px`;
     hStart.style.top = `${ly1 * zoom}px`;
@@ -759,11 +790,35 @@ export function updateConnectorNodeSvg(node, layer, zoom) {
     hCurve.style.left = `${geom.curveHandle.x * zoom}px`;
     hCurve.style.top = `${geom.curveHandle.y * zoom}px`;
   }
+  if (hCp1 && geom.cp1) {
+    hCp1.style.left = `${geom.cp1.x * zoom}px`;
+    hCp1.style.top = `${geom.cp1.y * zoom}px`;
+  }
+  if (hCp2 && geom.cp2) {
+    hCp2.style.left = `${geom.cp2.x * zoom}px`;
+    hCp2.style.top = `${geom.cp2.y * zoom}px`;
+  }
 }
 
 function buildConnectorEl() {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'layer-connector-svg');
+
+  const guide1 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  guide1.setAttribute('class', 'connector-guide-1');
+  guide1.setAttribute('stroke', '#f59e0b');
+  guide1.setAttribute('stroke-width', '1.2');
+  guide1.setAttribute('stroke-dasharray', '3 3');
+  guide1.setAttribute('opacity', '0.75');
+  guide1.style.display = 'none';
+
+  const guide2 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  guide2.setAttribute('class', 'connector-guide-2');
+  guide2.setAttribute('stroke', '#f59e0b');
+  guide2.setAttribute('stroke-width', '1.2');
+  guide2.setAttribute('stroke-dasharray', '3 3');
+  guide2.setAttribute('opacity', '0.75');
+  guide2.style.display = 'none';
 
   const hitPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   hitPath.setAttribute('class', 'connector-hit-area');
@@ -784,7 +839,7 @@ function buildConnectorEl() {
   const headEnd = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
   headEnd.setAttribute('class', 'connector-head-end');
 
-  svg.append(hitPath, mainPath, headStart, headEnd);
+  svg.append(guide1, guide2, hitPath, mainPath, headStart, headEnd);
   return svg;
 }
 
@@ -898,6 +953,7 @@ function buildSelectionHandles(layer, zoom) {
     wrap.append(hStart, hEnd);
 
     if (layer.route === 'curved') {
+      const cStyle = layer.curveStyle || 'arch';
       const geom = computeConnectorGeometry(layer.x1 - layer.x, layer.y1 - layer.y, layer.x2 - layer.x, layer.y2 - layer.y, {
         route: 'curved',
         startBind: layer.startBind,
@@ -905,9 +961,28 @@ function buildSelectionHandles(layer, zoom) {
         strokeWidth: layer.strokeWidth || 2.5,
         arrowStart: layer.arrowStart,
         arrowEnd: layer.arrowEnd,
+        curveStyle: cStyle,
         curveOffset: layer.curveOffset,
+        cp1Offset: layer.cp1Offset,
+        cp2Offset: layer.cp2Offset,
       });
-      if (geom.curveHandle) {
+      if (cStyle === 'free' && geom.cp1 && geom.cp2) {
+        const hCp1 = document.createElement('div');
+        hCp1.className = 'handle-curve-bend';
+        hCp1.dataset.handle = 'curve-cp1';
+        hCp1.title = 'ลากจุดควบคุมฝั่งต้นทางเพื่อดัดโค้งอิสระ';
+        hCp1.style.left = `${geom.cp1.x * zoom}px`;
+        hCp1.style.top = `${geom.cp1.y * zoom}px`;
+
+        const hCp2 = document.createElement('div');
+        hCp2.className = 'handle-curve-bend';
+        hCp2.dataset.handle = 'curve-cp2';
+        hCp2.title = 'ลากจุดควบคุมฝั่งปลายทางเพื่อดัดโค้งอิสระ';
+        hCp2.style.left = `${geom.cp2.x * zoom}px`;
+        hCp2.style.top = `${geom.cp2.y * zoom}px`;
+
+        wrap.append(hCp1, hCp2);
+      } else if (geom.curveHandle) {
         const hCurve = document.createElement('div');
         hCurve.className = 'handle-curve-bend';
         hCurve.dataset.handle = 'curve-bend';
@@ -1476,7 +1551,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
   const selLayers = getSelectedLayers();
 
   const sig = layer
-    ? `${page?.id}:${layer.id}:${layer.type}:${layer.route || ''}:${selLayers.length}`
+    ? `${page?.id}:${layer.id}:${layer.type}:${layer.route || ''}:${layer.curveStyle || 'arch'}:${selLayers.length}`
     : `none:${page?.id || ''}`;
 
   if (!forceRebuild && sig === lastPropsSignature && panel.contains(document.activeElement)) {
@@ -1607,6 +1682,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
     const endBoundTxt = layer.endBind ? `เชื่อมอยู่ (${layer.endBind.anchor})` : 'อิสระ';
 
     const curRoute = layer.route || 'straight';
+    const curCurveStyle = layer.curveStyle || 'arch';
     const curCurvePct = Math.round((typeof layer.curveOffset === 'number' ? layer.curveOffset : 0.25) * 100);
 
     lineGroup.innerHTML = `
@@ -1622,16 +1698,33 @@ export function renderPropertiesPanel(forceRebuild = false) {
       ${
         curRoute === 'curved'
           ? `<div class="prop-field">
-              <label>ทิศทางและความโค้ง: <span id="prop-curve-val">${curCurvePct > 0 ? `+${curCurvePct}` : curCurvePct}%</span></label>
-              <div class="prop-range-row">
-                <input type="range" min="-100" max="100" step="5" value="${Math.max(-100, Math.min(100, curCurvePct))}" data-prop="curveOffset" />
+              <label>ลักษณะความโค้ง</label>
+              <div class="seg-group">
+                <button type="button" class="seg-btn${curCurveStyle === 'arch' ? ' active' : ''}" data-curve-style="arch" title="โค้งมนสมมาตร (ปรับทิศทางและระดับความโค้ง)">โค้งมน</button>
+                <button type="button" class="seg-btn${curCurveStyle === 'free' ? ' active' : ''}" data-curve-style="free" title="โค้งอิสระ (โค้งตัว S / ลากจุดควบคุม 2 จุดได้อย่างอิสระ)">โค้งอิสระ</button>
               </div>
-              <div class="seg-group" style="margin-top:4px">
-                <button type="button" class="seg-btn${curCurvePct < 0 ? ' active' : ''}" data-curve-preset="-0.3" title="โค้งไปอีกฝั่ง">โค้งอีกฝั่ง</button>
-                <button type="button" class="seg-btn" data-curve-flip="true" title="สลับทิศทางโค้งกลับด้าน">สลับฝั่ง ⇄</button>
-                <button type="button" class="seg-btn${curCurvePct > 0 ? ' active' : ''}" data-curve-preset="0.3" title="โค้งฝั่งเริ่มต้น">โค้งฝั่งนี้</button>
-              </div>
-            </div>`
+            </div>
+            ${
+              curCurveStyle === 'arch'
+                ? `<div class="prop-field">
+                    <label>ทิศทางและความโค้ง: <span id="prop-curve-val">${curCurvePct > 0 ? `+${curCurvePct}` : curCurvePct}%</span></label>
+                    <div class="prop-range-row">
+                      <input type="range" min="-100" max="100" step="5" value="${Math.max(-100, Math.min(100, curCurvePct))}" data-prop="curveOffset" />
+                    </div>
+                    <div class="seg-group" style="margin-top:4px">
+                      <button type="button" class="seg-btn${curCurvePct < 0 ? ' active' : ''}" data-curve-preset="-0.3" title="โค้งไปอีกฝั่ง">โค้งอีกฝั่ง</button>
+                      <button type="button" class="seg-btn" data-curve-flip="true" title="สลับทิศทางโค้งกลับด้าน">สลับฝั่ง ⇄</button>
+                      <button type="button" class="seg-btn${curCurvePct > 0 ? ' active' : ''}" data-curve-preset="0.3" title="โค้งฝั่งเริ่มต้น">โค้งฝั่งนี้</button>
+                    </div>
+                  </div>`
+                : `<div class="prop-field">
+                    <div class="seg-group">
+                      <button type="button" class="seg-btn" data-free-flip="true" title="สลับด้านโค้งกลับฝั่ง">สลับฝั่ง ⇄</button>
+                      <button type="button" class="seg-btn" data-free-reset="true" title="รีเซ็ตจุดดัดโค้งกลับค่าเริ่มต้น">รีเซ็ตโค้ง</button>
+                    </div>
+                    <small style="color:var(--text-muted);font-size:11px">ลากจุดข้าวหลามตัดสีส้ม (◆) 2 จุดบนหน้าเอกสารเพื่อดัดโค้งอิสระ</small>
+                  </div>`
+            }`
           : ''
       }
       <div class="prop-grid-2">
@@ -1692,6 +1785,52 @@ export function renderPropertiesPanel(forceRebuild = false) {
         b.classList.add('active');
         bindProp('route', b.dataset.route, true);
       });
+    });
+
+    lineGroup.querySelectorAll('[data-curve-style]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const nextStyle = b.dataset.curveStyle === 'free' ? 'free' : 'arch';
+        updateLayer(page.id, layer.id, { curveStyle: nextStyle }, true);
+      });
+    });
+
+    lineGroup.querySelector('[data-free-flip]')?.addEventListener('click', () => {
+      const dx = layer.x2 - layer.x1;
+      const dy = layer.y2 - layer.y1;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const reflectOffset = (off) => {
+        // Reflect vector across chord axis (ux, uy)
+        const dot = off.dx * ux + off.dy * uy;
+        const projX = dot * ux;
+        const projY = dot * uy;
+        return {
+          dx: Math.round((2 * projX - off.dx) * 100) / 100,
+          dy: Math.round((2 * projY - off.dy) * 100) / 100,
+        };
+      };
+      if (layer.cp1Offset || layer.cp2Offset) {
+        const geom = computeConnectorGeometry(layer.x1, layer.y1, layer.x2, layer.y2, {
+          route: 'curved',
+          startBind: layer.startBind,
+          endBind: layer.endBind,
+          curveStyle: 'free',
+          curveOffset: layer.curveOffset,
+          cp1Offset: layer.cp1Offset,
+          cp2Offset: layer.cp2Offset,
+        });
+        const o1 = layer.cp1Offset || { dx: geom.cp1.x - layer.x1, dy: geom.cp1.y - layer.y1 };
+        const o2 = layer.cp2Offset || { dx: geom.cp2.x - layer.x2, dy: geom.cp2.y - layer.y2 };
+        updateLayer(page.id, layer.id, { cp1Offset: reflectOffset(o1), cp2Offset: reflectOffset(o2) }, true);
+      } else {
+        const cur = typeof layer.curveOffset === 'number' ? layer.curveOffset : 0.25;
+        updateLayer(page.id, layer.id, { curveOffset: cur < 0 ? Math.abs(cur) : -Math.abs(cur || 0.25) }, true);
+      }
+    });
+
+    lineGroup.querySelector('[data-free-reset]')?.addEventListener('click', () => {
+      updateLayer(page.id, layer.id, { cp1Offset: null, cp2Offset: null, curveOffset: 0.25 }, true);
     });
 
     const curveSlider = lineGroup.querySelector('[data-prop="curveOffset"]');

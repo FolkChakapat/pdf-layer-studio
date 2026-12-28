@@ -1,5 +1,12 @@
 # Project Log
 
+## 2026-12-29 — Dual Curve Styles: Smooth Arch (`โค้งมน`) & Free Bezier (`โค้งอิสระ`)
+
+- Added `curveStyle: 'arch' | 'free'` setting to curved connectors (`js/shapes.js`, `js/renderer.js`, `js/interactions.js`):
+  - **`โค้งมน` (`arch`):** Symmetrical arch with a single apex bend handle (`curve-bend`), slider (`-100%..+100%`), and 1-tap side flip.
+  - **`โค้งอิสระ` (`free`):** Organic S-curve / classic anchor-normal routing with two independent draggable Bezier control handles (`curve-cp1`, `curve-cp2`), dashed amber tangent guide lines on selection, mirror flip (`สลับฝั่ง ⇄`), and reset (`รีเซ็ตโค้ง`), exported identically to high-DPI PDF.
+- Bumped Service Worker cache to `pdf-layer-studio-v7`.
+
 ## 2026-12-29 — Trash Can Delete Icons in Layers Panel
 
 - Replaced the `#btn-layer-del` header button label (`✕`) in `index.html` with a clear Trash Can SVG icon (disabled unless at least one selected layer is unlocked) and added a per-row Trash Can delete button (`btnRowDel`) to each layer row in `js/renderer.js` (`css/styles.css`), bumping Service Worker cache to `pdf-layer-studio-v6`.

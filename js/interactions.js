@@ -1326,6 +1326,8 @@ export function initCanvasInteractions() {
         handleEndpointDragGesture(e, stage, layerNode, page, layer, handle === 'endpoint-start');
       } else if (handle === 'curve-bend') {
         handleCurveBendGesture(e, stage, layerNode, page, layer);
+      } else if (handle === 'curve-cp1' || handle === 'curve-cp2') {
+        handleFreeCurveControlDragGesture(e, stage, layerNode, page, layer, handle === 'curve-cp1');
       } else if (handle === 'rotate') {
         handleRotateGesture(e, stage, layerNode, page, layer);
       } else {
@@ -1964,6 +1966,7 @@ function handleConnectorDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
     addLayer(page.id, {
       type: 'line',
       route,
+      curveStyle: route === 'curved' ? 'arch' : undefined,
       curveOffset: route === 'curved' ? 0.25 : undefined,
       x1,
       y1,
@@ -2072,6 +2075,45 @@ function handleCurveBendGesture(startEvt, stageEl, nodeEl, page, layer) {
 
     const rawOffset = signedDist / Math.max(20, dist);
     layer.curveOffset = Math.max(-1.2, Math.min(1.2, Math.round(rawOffset * 100) / 100));
+    updateConnectorNodeSvg(nodeEl, layer, state.zoom);
+  };
+
+  const onUp = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    if (dragged) {
+      notify('layer-props');
+    }
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
+
+function handleFreeCurveControlDragGesture(startEvt, stageEl, nodeEl, page, layer, isFirst) {
+  let dragged = false;
+
+  const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    if (!dragged) {
+      pushHistory();
+      dragged = true;
+    }
+    const pt = getPageCoordsFromPointer(e, stageEl);
+    if (isFirst) {
+      layer.cp1Offset = {
+        dx: Math.round((pt.x - layer.x1) * 100) / 100,
+        dy: Math.round((pt.y - layer.y1) * 100) / 100,
+      };
+    } else {
+      layer.cp2Offset = {
+        dx: Math.round((pt.x - layer.x2) * 100) / 100,
+        dy: Math.round((pt.y - layer.y2) * 100) / 100,
+      };
+    }
     updateConnectorNodeSvg(nodeEl, layer, state.zoom);
   };
 
