@@ -1324,6 +1324,8 @@ export function initCanvasInteractions() {
       const handle = handleEl.dataset.handle;
       if (handle === 'endpoint-start' || handle === 'endpoint-end') {
         handleEndpointDragGesture(e, stage, layerNode, page, layer, handle === 'endpoint-start');
+      } else if (handle === 'curve-bend') {
+        handleCurveBendGesture(e, stage, layerNode, page, layer);
       } else if (handle === 'rotate') {
         handleRotateGesture(e, stage, layerNode, page, layer);
       } else {
@@ -1962,6 +1964,7 @@ function handleConnectorDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
     addLayer(page.id, {
       type: 'line',
       route,
+      curveOffset: route === 'curved' ? 0.25 : undefined,
       x1,
       y1,
       x2,
@@ -2035,6 +2038,48 @@ function handleEndpointDragGesture(startEvt, stageEl, nodeEl, page, layer, isSta
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onUp);
     hideAnchorPortsOverlay();
+    if (dragged) {
+      notify('layer-props');
+    }
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
+
+function handleCurveBendGesture(startEvt, stageEl, nodeEl, page, layer) {
+  let dragged = false;
+
+  const onMove = (e) => {
+    if (e.pointerId !== startEvt.pointerId) return;
+    if (!dragged) {
+      pushHistory();
+      dragged = true;
+    }
+    const pt = getPageCoordsFromPointer(e, stageEl);
+    const dx = layer.x2 - layer.x1;
+    const dy = layer.y2 - layer.y1;
+    const dist = Math.hypot(dx, dy);
+    const safeDist = Math.max(1, dist);
+    const nx = -dy / safeDist;
+    const ny = dx / safeDist;
+    const mx = (layer.x1 + layer.x2) / 2;
+    const my = (layer.y1 + layer.y2) / 2;
+
+    let signedDist = (pt.x - mx) * nx + (pt.y - my) * ny;
+    if (Math.abs(signedDist) < 4) signedDist = 0;
+
+    const rawOffset = signedDist / Math.max(20, dist);
+    layer.curveOffset = Math.max(-1.2, Math.min(1.2, Math.round(rawOffset * 100) / 100));
+    updateConnectorNodeSvg(nodeEl, layer, state.zoom);
+  };
+
+  const onUp = (e) => {
+    if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
     if (dragged) {
       notify('layer-props');
     }

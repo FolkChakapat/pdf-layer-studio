@@ -696,6 +696,7 @@ export function updateConnectorNodeSvg(node, layer, zoom) {
     strokeWidth: sw,
     arrowStart: layer.arrowStart,
     arrowEnd: layer.arrowEnd,
+    curveOffset: layer.curveOffset,
   });
 
   const hitPath = svg.querySelector('.connector-hit-area');
@@ -741,6 +742,7 @@ export function updateConnectorNodeSvg(node, layer, zoom) {
 
   const hStart = node.querySelector('[data-handle="endpoint-start"]');
   const hEnd = node.querySelector('[data-handle="endpoint-end"]');
+  const hCurve = node.querySelector('[data-handle="curve-bend"]');
   if (hStart) {
     hStart.style.left = `${lx1 * zoom}px`;
     hStart.style.top = `${ly1 * zoom}px`;
@@ -750,6 +752,10 @@ export function updateConnectorNodeSvg(node, layer, zoom) {
     hEnd.style.left = `${lx2 * zoom}px`;
     hEnd.style.top = `${ly2 * zoom}px`;
     hEnd.classList.toggle('bound', Boolean(layer.endBind));
+  }
+  if (hCurve && geom.curveHandle) {
+    hCurve.style.left = `${geom.curveHandle.x * zoom}px`;
+    hCurve.style.top = `${geom.curveHandle.y * zoom}px`;
   }
 }
 
@@ -888,6 +894,27 @@ function buildSelectionHandles(layer, zoom) {
     hEnd.style.top = `${(layer.y2 - layer.y) * zoom}px`;
 
     wrap.append(hStart, hEnd);
+
+    if (layer.route === 'curved') {
+      const geom = computeConnectorGeometry(layer.x1 - layer.x, layer.y1 - layer.y, layer.x2 - layer.x, layer.y2 - layer.y, {
+        route: 'curved',
+        startBind: layer.startBind,
+        endBind: layer.endBind,
+        strokeWidth: layer.strokeWidth || 2.5,
+        arrowStart: layer.arrowStart,
+        arrowEnd: layer.arrowEnd,
+        curveOffset: layer.curveOffset,
+      });
+      if (geom.curveHandle) {
+        const hCurve = document.createElement('div');
+        hCurve.className = 'handle-curve-bend';
+        hCurve.dataset.handle = 'curve-bend';
+        hCurve.title = 'ลากจุดนี้เพื่อปรับทิศทางและความโค้งของเส้น';
+        hCurve.style.left = `${geom.curveHandle.x * zoom}px`;
+        hCurve.style.top = `${geom.curveHandle.y * zoom}px`;
+        wrap.appendChild(hCurve);
+      }
+    }
     return wrap;
   }
 
@@ -1435,7 +1462,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
   const selLayers = getSelectedLayers();
 
   const sig = layer
-    ? `${page?.id}:${layer.id}:${layer.type}:${selLayers.length}`
+    ? `${page?.id}:${layer.id}:${layer.type}:${layer.route || ''}:${selLayers.length}`
     : `none:${page?.id || ''}`;
 
   if (!forceRebuild && sig === lastPropsSignature && panel.contains(document.activeElement)) {
@@ -1566,6 +1593,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
     const endBoundTxt = layer.endBind ? `เชื่อมอยู่ (${layer.endBind.anchor})` : 'อิสระ';
 
     const curRoute = layer.route || 'straight';
+    const curCurvePct = Math.round((typeof layer.curveOffset === 'number' ? layer.curveOffset : 0.25) * 100);
 
     lineGroup.innerHTML = `
       <div class="prop-group-title">รูปแบบเส้นและหัวลูกศร</div>
@@ -1577,6 +1605,21 @@ export function renderPropertiesPanel(forceRebuild = false) {
           <button type="button" class="seg-btn${curRoute === 'curved' ? ' active' : ''}" data-route="curved" title="เส้นโค้ง">โค้ง</button>
         </div>
       </div>
+      ${
+        curRoute === 'curved'
+          ? `<div class="prop-field">
+              <label>ทิศทางและความโค้ง: <span id="prop-curve-val">${curCurvePct > 0 ? `+${curCurvePct}` : curCurvePct}%</span></label>
+              <div class="prop-range-row">
+                <input type="range" min="-100" max="100" step="5" value="${Math.max(-100, Math.min(100, curCurvePct))}" data-prop="curveOffset" />
+              </div>
+              <div class="seg-group" style="margin-top:4px">
+                <button type="button" class="seg-btn${curCurvePct < 0 ? ' active' : ''}" data-curve-preset="-0.3" title="โค้งไปอีกฝั่ง">โค้งอีกฝั่ง</button>
+                <button type="button" class="seg-btn" data-curve-flip="true" title="สลับทิศทางโค้งกลับด้าน">สลับฝั่ง ⇄</button>
+                <button type="button" class="seg-btn${curCurvePct > 0 ? ' active' : ''}" data-curve-preset="0.3" title="โค้งฝั่งเริ่มต้น">โค้งฝั่งนี้</button>
+              </div>
+            </div>`
+          : ''
+      }
       <div class="prop-grid-2">
         <div class="prop-field">
           <label>หัวลูกศรต้นทาง</label>
@@ -1635,6 +1678,43 @@ export function renderPropertiesPanel(forceRebuild = false) {
         b.classList.add('active');
         bindProp('route', b.dataset.route, true);
       });
+    });
+
+    const curveSlider = lineGroup.querySelector('[data-prop="curveOffset"]');
+    const curveValEl = lineGroup.querySelector('#prop-curve-val');
+    const syncCurveUiInPlace = (val) => {
+      const pct = Math.round(val * 100);
+      if (curveValEl) curveValEl.textContent = pct > 0 ? `+${pct}%` : `${pct}%`;
+      if (curveSlider) curveSlider.value = String(Math.max(-100, Math.min(100, pct)));
+      lineGroup.querySelectorAll('[data-curve-preset]').forEach((btn) => {
+        const p = parseFloat(btn.dataset.curvePreset);
+        btn.classList.toggle('active', (p < 0 && pct < 0) || (p > 0 && pct > 0));
+      });
+    };
+
+    curveSlider?.addEventListener('input', () => {
+      const pct = parseInt(curveSlider.value, 10) || 0;
+      const val = pct / 100;
+      syncCurveUiInPlace(val);
+      bindProp('curveOffset', val, false);
+    });
+    curveSlider?.addEventListener('change', () => {
+      historyRecordedForCurrentDrag = false;
+    });
+
+    lineGroup.querySelectorAll('[data-curve-preset]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const nextVal = parseFloat(b.dataset.curvePreset);
+        syncCurveUiInPlace(nextVal);
+        bindProp('curveOffset', nextVal, true);
+      });
+    });
+
+    lineGroup.querySelector('[data-curve-flip]')?.addEventListener('click', () => {
+      const cur = typeof layer.curveOffset === 'number' ? layer.curveOffset : 0.25;
+      const flipped = Math.round((cur === 0 ? -0.25 : -cur) * 100) / 100;
+      syncCurveUiInPlace(flipped);
+      bindProp('curveOffset', flipped, true);
     });
     lineGroup.querySelectorAll('[data-astart]').forEach((b) => {
       b.addEventListener('click', () => {

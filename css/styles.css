@@ -1371,6 +1371,26 @@ kbd {
   cursor: grabbing;
 }
 
+.handle-curve-bend {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  margin-top: -6px;
+  border-radius: 3px;
+  transform: rotate(45deg);
+  background: #f59e0b;
+  border: 2px solid #ffffff;
+  pointer-events: auto;
+  cursor: grab;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+  z-index: 11;
+}
+.handle-curve-bend:active {
+  cursor: grabbing;
+  background: #fbbf24;
+}
+
 .stage-layer.multi-selected:not(.selected) {
   outline: 1.5px dashed #818cf8;
 }
@@ -2564,6 +2584,18 @@ body.resizing-col * {
     margin-top: -9px;
   }
   .handle-endpoint::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+
+  .handle-curve-bend {
+    width: 18px;
+    height: 18px;
+    margin-left: -9px;
+    margin-top: -9px;
+  }
+  .handle-curve-bend::after {
     content: '';
     position: absolute;
     inset: -10px;

@@ -1,5 +1,11 @@
 # Project Log
 
+## 2026-12-29 — Adjustable Curved Arrow Direction & Bend Handle
+
+- Added signed `curveOffset` support to curved connectors in `js/shapes.js` (`computeConnectorGeometry` + `drawConnectorOnCanvas`) so curved lines/arrows bend cleanly in either direction and export identically to high-DPI PDF.
+- Added an interactive amber diamond curve handle (`data-handle="curve-bend"`, `.handle-curve-bend`) at the exact curve apex (`t = 0.5`) on stage (`js/renderer.js`, `js/interactions.js`, `css/styles.css`) for direct mouse/touch dragging to bend or flip curves live.
+- Added curved direction & bend controls (`ความโค้ง` slider `-100%..+100%` + `โค้งอีกฝั่ง` / `สลับฝั่ง ⇄` / `โค้งฝั่งนี้` buttons) inside the Line/Arrow Properties inspector (`js/renderer.js`); bumped Service Worker cache to `pdf-layer-studio-v5`.
+
 ## 2026-12-29 — Set Highlight Default Mode to Pen
 
 - Changed `state.highlightSettings.mode` default from `'shape'` to `'pen'` in `js/state.js` and updated initial `#highlight-quick-options` toggle state in `index.html` (showing `[ปากกา | กรอบ]` with `ปากกา` active and tip size slider visible by default).

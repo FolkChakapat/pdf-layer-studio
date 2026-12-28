@@ -252,7 +252,7 @@ function anchorNormal(anchor) {
  * Compute full path geometry (SVG `d`, canvas draw instructions, start & end arrowhead angles)
  * for any connector route: 'straight' | 'elbow' | 'curved'.
  */
-export function computeConnectorGeometry(x1, y1, x2, y2, { route = 'straight', startBind = null, endBind = null, strokeWidth = 2.5, arrowStart = 'none', arrowEnd = 'none' } = {}) {
+export function computeConnectorGeometry(x1, y1, x2, y2, { route = 'straight', startBind = null, endBind = null, strokeWidth = 2.5, arrowStart = 'none', arrowEnd = 'none', curveOffset } = {}) {
   const dist = Math.hypot(x2 - x1, y2 - y1);
   const headLen = Math.max(10, strokeWidth * 4.2);
 
@@ -315,25 +315,48 @@ export function computeConnectorGeometry(x1, y1, x2, y2, { route = 'straight', s
     const handleDist = Math.max(38, Math.min(180, dist * 0.42));
 
     let cx1, cy1, cx2, cy2;
-    if (n1) {
-      cx1 = x1 + n1[0] * handleDist;
-      cy1 = y1 + n1[1] * handleDist;
-    } else {
+    const useExplicitCurve = typeof curveOffset === 'number' || (!n1 && !n2);
+    if (useExplicitCurve) {
+      const effOffset = typeof curveOffset === 'number' ? curveOffset : 0.25;
       const dx = x2 - x1;
       const dy = y2 - y1;
-      cx1 = x1 + dx * 0.25 - dy * 0.22;
-      cy1 = y1 + dy * 0.25 + dx * 0.22;
+      const safeDist = Math.max(1, dist);
+      // Unit perpendicular vector to line direction
+      const nx = -dy / safeDist;
+      const ny = dx / safeDist;
+      const bend = Math.max(20, dist) * effOffset;
+      const ctrlScale = bend * (4 / 3);
+      cx1 = x1 + dx * 0.25 + nx * ctrlScale;
+      cy1 = y1 + dy * 0.25 + ny * ctrlScale;
+      cx2 = x2 - dx * 0.25 + nx * ctrlScale;
+      cy2 = y2 - dy * 0.25 + ny * ctrlScale;
+    } else {
+      if (n1) {
+        cx1 = x1 + n1[0] * handleDist;
+        cy1 = y1 + n1[1] * handleDist;
+      } else {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        cx1 = x1 + dx * 0.25 - dy * 0.22;
+        cy1 = y1 + dy * 0.25 + dx * 0.22;
+      }
+
+      if (n2) {
+        cx2 = x2 + n2[0] * handleDist;
+        cy2 = y2 + n2[1] * handleDist;
+      } else {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        cx2 = x2 - dx * 0.25 - dy * 0.22;
+        cy2 = y2 - dy * 0.25 + dx * 0.22;
+      }
     }
 
-    if (n2) {
-      cx2 = x2 + n2[0] * handleDist;
-      cy2 = y2 + n2[1] * handleDist;
-    } else {
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      cx2 = x2 - dx * 0.25 - dy * 0.22;
-      cy2 = y2 - dy * 0.25 + dx * 0.22;
-    }
+    // Exact point on cubic Bezier at t = 0.5 (for interactive curve-bend handle)
+    const curveHandle = {
+      x: 0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2,
+      y: 0.125 * y1 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y2,
+    };
 
     const startAng = Math.atan2(y1 - cy1, x1 - cx1);
     const endAng = Math.atan2(y2 - cy2, x2 - cx2);
@@ -345,7 +368,7 @@ export function computeConnectorGeometry(x1, y1, x2, y2, { route = 'straight', s
 
     const d = `M ${sx.toFixed(2)} ${sy.toFixed(2)} C ${cx1.toFixed(2)} ${cy1.toFixed(2)}, ${cx2.toFixed(2)} ${cy2.toFixed(2)}, ${ex.toFixed(2)} ${ey.toFixed(2)}`;
     const hitD = `M ${x1.toFixed(2)} ${y1.toFixed(2)} C ${cx1.toFixed(2)} ${cy1.toFixed(2)}, ${cx2.toFixed(2)} ${cy2.toFixed(2)}, ${x2.toFixed(2)} ${y2.toFixed(2)}`;
-    return { kind: 'cubic', sx, sy, cx1, cy1, cx2, cy2, ex, ey, d, hitD, startAng, endAng };
+    return { kind: 'cubic', sx, sy, cx1, cy1, cx2, cy2, ex, ey, curveHandle, d, hitD, startAng, endAng };
   }
 
   // Default: 'straight'
@@ -378,6 +401,7 @@ export function drawConnectorOnCanvas(ctx, layer) {
     strokeWidth: sw,
     arrowStart: layer.arrowStart,
     arrowEnd: layer.arrowEnd,
+    curveOffset: layer.curveOffset,
   });
 
   ctx.strokeStyle = color;
