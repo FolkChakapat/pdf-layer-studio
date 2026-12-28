@@ -2,7 +2,9 @@
 
 A 100% client-side web application for merging multiple PDF files and editing each page with Photoshop/Figma-style layers (Thai & English text, images, shapes, highlights, and freehand/signature drawings). All processing happens locally in the browser—no PDF files are uploaded to any server.
 
-**Live Demo:** https://pdf-layer-studio.cchokcha.workers.dev
+**Live Demo:**
+- **Cloudflare Workers:** https://pdf-layer-studio.cchokcha.workers.dev
+- **GitHub Pages:** https://folkchakapat.github.io/pdf-layer-studio/
 
 ## Features
 
