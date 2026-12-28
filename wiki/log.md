@@ -1,5 +1,14 @@
 # Project Log
 
+## 2026-12-28 — Unified Pointer-Event Pinch Isolation & 120–240 Hz Smooth Pen Sampling
+
+- **Watertight 2-Finger Pinch Isolation (`js/interactions.js`, `js/renderer.js`, `css/styles.css`, `sw.js`):**
+  - Rebuilt 2-finger pinch-to-zoom around a unified `activeTouchPointers` Pointer-Event tracker (synchronized 1:1 with stage `pointerdown`/`pointermove`/`pointerup`) plus `touchstart`/`touchmove`/`gesture*` prevention and `.canvas-viewport.has-active-page { touch-action: none }` so iOS Safari never hijacks 2-finger pinch.
+  - Added `pinchGeneration` counter and 260 ms post-pinch cooldown (`lastPinchEndAt`) so staggered finger landings/lifts during 2-finger pinch in Pen or Highlighter mode can never commit a stray stroke.
+  - Bumped Service Worker cache name in `sw.js` (`pdf-layer-studio-v2`) so installed mobile/iPad PWAs immediately evict stale assets.
+- **High-Sampling Smooth Pen Engine (`js/interactions.js`):**
+  - Added `PointerEvent.getCoalescedEvents()` ingestion for full 120–240 Hz touch/Apple Pencil hardware sampling, sub-pixel minimum distance (`0.45 / zoom` pt), light real-time EMA jitter smoothing (`alpha = 0.62` touch / `0.78` mouse & pen), `.toFixed(2)` Bezier path precision, and rAF-batched live preview updates.
+
 ## 2026-12-28 — iPhone/iPad Native File Export (Save to Files) & JSON Project Shortcut
 
 - **Fixed iOS Safari / PWA Standalone File Saving (`js/projectIO.js`, `js/app.js`, `index.html`, `css/styles.css`):**

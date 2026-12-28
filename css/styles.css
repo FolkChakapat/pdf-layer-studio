@@ -2484,6 +2484,10 @@ body.resizing-col * {
     -webkit-overflow-scrolling: touch;
   }
 
+  .canvas-viewport.has-active-page {
+    touch-action: none;
+  }
+
   /* Generous touch hit areas for resize, rotate, and connector handles while keeping visual size crisp */
   .handle {
     width: 14px;

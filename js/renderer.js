@@ -897,8 +897,11 @@ export function renderStage() {
   const baseCanvas = document.getElementById('pdf-base-canvas');
   const layersContainer = document.getElementById('layers-container');
 
+  const viewport = document.getElementById('canvas-viewport');
+
   const page = getSelectedPage();
   if (!page) {
+    viewport?.classList.remove('has-active-page');
     emptyStage.classList.remove('hidden');
     stageWrapper.classList.add('hidden');
     lastBaseRenderKey = '';
@@ -906,6 +909,8 @@ export function renderStage() {
     clearTimeout(baseZoomRenderTimer);
     return;
   }
+
+  viewport?.classList.add('has-active-page');
 
   emptyStage.classList.add('hidden');
   stageWrapper.classList.remove('hidden');

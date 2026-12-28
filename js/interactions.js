@@ -848,6 +848,8 @@ function sampleSurroundingBgHex(page, x, y, w, h) {
 /* ==================== Active Gesture Abort Registry (for 2-finger Pinch Interrupt) ==================== */
 
 let activeGestureCancel = null;
+let pinchGeneration = 0;
+let lastPinchEndAt = 0;
 
 function registerActiveGestureCancel(fn) {
   activeGestureCancel = fn;
@@ -876,22 +878,29 @@ export function initCanvasInteractions() {
   const viewport = document.getElementById('canvas-viewport');
   const previewSvg = document.getElementById('draw-preview-svg');
 
-  // Spacebar Hand Pan state
+  // Spacebar Hand Pan & Multi-Touch Pinch State
   let spacePanning = false;
   let isMultiTouchActive = false;
   let multiTouchCooldownTimer = null;
   let lastTapInfo = { layerId: null, time: 0, x: 0, y: 0 };
+  const activeTouchPointers = new Map(); // pointerId -> { x, y }
 
-  // Two-Finger GPU-Composited 60fps Pinch-to-Zoom & 2-Finger Pan (iPad / Mobile)
+  // Unified Pointer-Event + TouchEvent 60fps GPU Pinch-to-Zoom & 2-Finger Pan (iPhone / iPad / Android)
   if (viewport && stage) {
     let pinchState = null;
     let pinchRaf = 0;
 
-    const getTouchMetrics = (t1, t2) => ({
-      dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
-      midX: (t1.clientX + t2.clientX) / 2,
-      midY: (t1.clientY + t2.clientY) / 2,
-    });
+    const getTwoPointers = () => {
+      const iter = activeTouchPointers.values();
+      const p1 = iter.next().value;
+      const p2 = iter.next().value;
+      if (!p1 || !p2) return null;
+      return {
+        dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+        midX: (p1.x + p2.x) / 2,
+        midY: (p1.y + p2.y) / 2,
+      };
+    };
 
     const updateZoomReadoutLive = (z) => {
       const label = `${Math.round(z * 100)}%`;
@@ -913,6 +922,27 @@ export function initCanvasInteractions() {
       updateZoomReadoutLive(previewZoom);
     };
 
+    const beginPinchIfReady = () => {
+      if (pinchState || activeTouchPointers.size < 2 || !getSelectedPage()) return;
+      const m = getTwoPointers();
+      if (!m) return;
+      const stageRect = stage.getBoundingClientRect();
+      pinchState = {
+        startDist: Math.max(12, m.dist),
+        startZoom: state.zoom,
+        previewZoom: state.zoom,
+        appliedRatio: 1,
+        stageStartLeft: stageRect.left,
+        stageStartTop: stageRect.top,
+        localX: m.midX - stageRect.left,
+        localY: m.midY - stageRect.top,
+        lastMidX: m.midX,
+        lastMidY: m.midY,
+      };
+      stage.style.transformOrigin = '0 0';
+      stage.style.willChange = 'transform';
+    };
+
     const commitPinch = () => {
       if (!pinchState) return;
       if (pinchRaf) {
@@ -921,6 +951,7 @@ export function initCanvasInteractions() {
       }
       const { previewZoom, appliedRatio, localX, localY, lastMidX, lastMidY } = pinchState;
       pinchState = null;
+      lastPinchEndAt = Date.now();
 
       stage.style.transform = '';
       stage.style.transformOrigin = '';
@@ -941,85 +972,129 @@ export function initCanvasInteractions() {
       viewport.scrollTop = Math.max(0, viewport.scrollTop + (targetScreenY - lastMidY));
     };
 
+    const enterMultiTouchLock = () => {
+      clearTimeout(multiTouchCooldownTimer);
+      isMultiTouchActive = true;
+      pinchGeneration += 1;
+      abortActiveStageGesture();
+    };
+
+    // 1. Track ALL touch pointers via Pointer Events (100% synchronized with stage pointerdown!)
     viewport.addEventListener(
       'pointerdown',
       (e) => {
-        if (!e.isPrimary) {
-          isMultiTouchActive = true;
-          abortActiveStageGesture();
+        if (e.pointerType !== 'touch') return;
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouchPointers.size >= 2 || !e.isPrimary) {
+          e.preventDefault();
+          enterMultiTouchLock();
+          beginPinchIfReady();
         }
       },
       true
     );
 
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType !== 'touch' || !activeTouchPointers.has(e.pointerId)) return;
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouchPointers.size >= 2) {
+          if (!pinchState) {
+            enterMultiTouchLock();
+            beginPinchIfReady();
+          }
+          if (pinchState) {
+            const m = getTwoPointers();
+            if (m) {
+              const rawRatio = m.dist / pinchState.startDist;
+              const previewZoom = Math.max(0.25, Math.min(3.0, pinchState.startZoom * rawRatio));
+              pinchState.previewZoom = previewZoom;
+              pinchState.appliedRatio = previewZoom / Math.max(0.01, pinchState.startZoom);
+              pinchState.lastMidX = m.midX;
+              pinchState.lastMidY = m.midY;
+              if (!pinchRaf) {
+                pinchRaf = requestAnimationFrame(applyPinchTransform);
+              }
+            }
+          }
+        }
+      },
+      true
+    );
+
+    const onTouchPointerEnd = (e) => {
+      if (e.pointerType !== 'touch') return;
+      activeTouchPointers.delete(e.pointerId);
+      if (activeTouchPointers.size < 2 && pinchState) {
+        commitPinch();
+      }
+      if (activeTouchPointers.size === 0 && isMultiTouchActive) {
+        clearTimeout(multiTouchCooldownTimer);
+        multiTouchCooldownTimer = setTimeout(() => {
+          if (activeTouchPointers.size === 0) {
+            isMultiTouchActive = false;
+          }
+        }, 260);
+      }
+    };
+    window.addEventListener('pointerup', onTouchPointerEnd, true);
+    window.addEventListener('pointercancel', onTouchPointerEnd, true);
+
+    // 2. Also intercept TouchEvents & Safari gesture events so iOS Safari never hijacks 2-finger pinch
     viewport.addEventListener(
       'touchstart',
       (e) => {
         if (e.touches && e.touches.length >= 2) {
           e.preventDefault();
-          clearTimeout(multiTouchCooldownTimer);
-          isMultiTouchActive = true;
-          // Immediately cancel any single-finger pen/highlight/shape/eraser gesture that began when finger 1 landed
-          abortActiveStageGesture();
-
-          if (!pinchState) {
-            const m = getTouchMetrics(e.touches[0], e.touches[1]);
-            const stageRect = stage.getBoundingClientRect();
-            pinchState = {
-              startDist: Math.max(12, m.dist),
-              startZoom: state.zoom,
-              previewZoom: state.zoom,
-              appliedRatio: 1,
-              stageStartLeft: stageRect.left,
-              stageStartTop: stageRect.top,
-              localX: m.midX - stageRect.left,
-              localY: m.midY - stageRect.top,
-              lastMidX: m.midX,
-              lastMidY: m.midY,
-            };
-            stage.style.transformOrigin = '0 0';
-            stage.style.willChange = 'transform';
-          }
+          enterMultiTouchLock();
         }
       },
       { passive: false, capture: true }
     );
-
     viewport.addEventListener(
       'touchmove',
       (e) => {
-        if (e.touches && e.touches.length >= 2 && pinchState) {
+        if (e.touches && e.touches.length >= 2) {
           e.preventDefault();
-          const m = getTouchMetrics(e.touches[0], e.touches[1]);
-          const rawRatio = m.dist / pinchState.startDist;
-          const previewZoom = Math.max(0.25, Math.min(3.0, pinchState.startZoom * rawRatio));
-          pinchState.previewZoom = previewZoom;
-          pinchState.appliedRatio = previewZoom / Math.max(0.01, pinchState.startZoom);
-          pinchState.lastMidX = m.midX;
-          pinchState.lastMidY = m.midY;
-
-          if (!pinchRaf) {
-            pinchRaf = requestAnimationFrame(applyPinchTransform);
-          }
         }
       },
       { passive: false, capture: true }
     );
-
-    const endPinch = (e) => {
+    const onTouchEndGuard = (e) => {
       const remaining = e.touches ? e.touches.length : 0;
-      if (remaining < 2 && pinchState) {
-        commitPinch();
-      }
-      if (remaining === 0 && isMultiTouchActive) {
-        clearTimeout(multiTouchCooldownTimer);
-        multiTouchCooldownTimer = setTimeout(() => {
-          isMultiTouchActive = false;
-        }, 120);
+      if (remaining === 0) {
+        activeTouchPointers.clear();
+        if (pinchState) commitPinch();
+        if (isMultiTouchActive) {
+          clearTimeout(multiTouchCooldownTimer);
+          multiTouchCooldownTimer = setTimeout(() => {
+            if (activeTouchPointers.size === 0) isMultiTouchActive = false;
+          }, 260);
+        }
       }
     };
-    viewport.addEventListener('touchend', endPinch, { passive: true, capture: true });
-    viewport.addEventListener('touchcancel', endPinch, { passive: true, capture: true });
+    viewport.addEventListener('touchend', onTouchEndGuard, { passive: true, capture: true });
+    viewport.addEventListener('touchcancel', onTouchEndGuard, { passive: true, capture: true });
+
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
+      viewport.addEventListener(
+        evtName,
+        (e) => {
+          e.preventDefault();
+          enterMultiTouchLock();
+        },
+        { passive: false }
+      );
+    });
+
+    // 3. Allow 1-finger touch pan on dark viewport margins outside #page-stage in Select mode
+    viewport.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' || !e.isPrimary || isMultiTouchActive || activeTouchPointers.size > 1) return;
+      if (state.activeTool !== 'select' || !getSelectedPage()) return;
+      if (e.target.closest('#page-stage')) return;
+      handleTouchBackgroundPanOrDeselect(e, viewport, () => isMultiTouchActive || activeTouchPointers.size > 1);
+    });
   }
 
   window.addEventListener('keydown', (e) => {
@@ -1127,12 +1202,13 @@ export function initCanvasInteractions() {
   });
 
   stage.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary) {
+    if (!e.isPrimary || (e.pointerType === 'touch' && activeTouchPointers.size > 1)) {
       // Secondary touch pointer landed -> immediately abort any active single-finger drawing/erasing gesture
       abortActiveStageGesture();
       return;
     }
     if (e.button !== 0 || spacePanning || isMultiTouchActive) return;
+    if (e.pointerType === 'touch' && Date.now() - lastPinchEndAt < 260) return;
     const page = getSelectedPage();
     if (!page) return;
 
@@ -1194,7 +1270,10 @@ export function initCanvasInteractions() {
     if (tool === 'highlight') {
       e.preventDefault();
       if (state.highlightSettings.mode === 'pen') {
-        handleFreehandDrawGesture(e, stage, previewSvg, page, { isHighlighter: true });
+        handleFreehandDrawGesture(e, stage, previewSvg, page, {
+          isHighlighter: true,
+          isBlockedFn: () => isMultiTouchActive || activeTouchPointers.size > 1,
+        });
       } else {
         handleShapeDrawGesture(e, stage, previewSvg, page, 'highlight');
       }
@@ -1226,7 +1305,10 @@ export function initCanvasInteractions() {
     // 5. Freehand / Signature drawing
     if (tool === 'draw') {
       e.preventDefault();
-      handleFreehandDrawGesture(e, stage, previewSvg, page, { isHighlighter: false });
+      handleFreehandDrawGesture(e, stage, previewSvg, page, {
+        isHighlighter: false,
+        isBlockedFn: () => isMultiTouchActive || activeTouchPointers.size > 1,
+      });
       return;
     }
 
@@ -2118,11 +2200,22 @@ function handleShapeDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
 
 /* ==================== Freehand / Signature Draw Gesture ==================== */
 
-function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHighlighter = false } = {}) {
+function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHighlighter = false, isBlockedFn = null } = {}) {
+  const isTouch = startEvt.pointerType === 'touch';
+  if (isTouch && ((isBlockedFn && isBlockedFn()) || Date.now() - lastPinchEndAt < 260)) {
+    return;
+  }
+
+  const startPinchGen = pinchGeneration;
   const startPt = getPageCoordsFromPointer(startEvt, stageEl);
   const { width: pageW, height: pageH } = getEffectivePageSize(page);
   const rawPoints = [{ x: startPt.x, y: startPt.y }];
-  const isTouch = startEvt.pointerType === 'touch';
+
+  // Light real-time EMA smoothing removes finger touch quantization jitter without adding lag
+  const smoothAlpha = isTouch ? 0.62 : 0.78;
+  let filteredX = startPt.x;
+  let filteredY = startPt.y;
+  const minSampleDist = Math.max(0.25, 0.45 / Math.max(0.5, state.zoom));
 
   const strokeColor = isHighlighter
     ? (state.highlightSettings.color || '#fde047')
@@ -2135,6 +2228,7 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
   let aborted = false;
   let previewVisible = false;
   let touchShowTimer = null;
+  let previewRaf = 0;
 
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('fill', 'none');
@@ -2146,6 +2240,10 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
 
   const ensurePreviewShown = () => {
     if (previewVisible || aborted) return;
+    if (isTouch && ((isBlockedFn && isBlockedFn()) || startPinchGen !== pinchGeneration)) {
+      abort();
+      return;
+    }
     previewVisible = true;
     previewSvg.classList.remove('hidden');
     previewSvg.setAttribute('viewBox', `0 0 ${pageW} ${pageH}`);
@@ -2154,30 +2252,36 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
   };
 
   const renderRawPath = () => {
-    if (aborted) return;
+    previewRaf = 0;
+    if (aborted || !previewVisible || rawPoints.length === 0) return;
     if (rawPoints.length === 1) {
-      path.setAttribute('d', `M ${rawPoints[0].x} ${rawPoints[0].y} l 0.1 0.1`);
+      path.setAttribute('d', `M ${rawPoints[0].x.toFixed(2)} ${rawPoints[0].y.toFixed(2)} l 0.1 0.1`);
       return;
     }
-    let d = `M ${rawPoints[0].x.toFixed(1)} ${rawPoints[0].y.toFixed(1)}`;
+    let d = `M ${rawPoints[0].x.toFixed(2)} ${rawPoints[0].y.toFixed(2)}`;
     for (let i = 1; i < rawPoints.length - 1; i++) {
       const mx = (rawPoints[i].x + rawPoints[i + 1].x) / 2;
       const my = (rawPoints[i].y + rawPoints[i + 1].y) / 2;
-      d += ` Q ${rawPoints[i].x.toFixed(1)} ${rawPoints[i].y.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
+      d += ` Q ${rawPoints[i].x.toFixed(2)} ${rawPoints[i].y.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
     }
     const last = rawPoints[rawPoints.length - 1];
-    d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+    d += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
     path.setAttribute('d', d);
   };
 
+  const schedulePreviewRender = () => {
+    if (!previewVisible || previewRaf || aborted) return;
+    previewRaf = requestAnimationFrame(renderRawPath);
+  };
+
   if (isTouch) {
-    // Brief grace delay on touch so a 2-finger pinch never flashes a stray dot before finger 2 lands
+    // 80ms touch grace window prevents a 2-finger pinch from flashing a stray dot before finger 2 touches down
     touchShowTimer = setTimeout(() => {
-      if (!aborted) {
+      if (!aborted && !(isBlockedFn && isBlockedFn()) && startPinchGen === pinchGeneration) {
         ensurePreviewShown();
         renderRawPath();
       }
-    }, 45);
+    }, 80);
   } else {
     ensurePreviewShown();
     renderRawPath();
@@ -2185,6 +2289,10 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
 
   const cleanup = () => {
     clearTimeout(touchShowTimer);
+    if (previewRaf) {
+      cancelAnimationFrame(previewRaf);
+      previewRaf = 0;
+    }
     clearActiveGestureCancel(abort);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
@@ -2200,16 +2308,42 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
   };
   registerActiveGestureCancel(abort);
 
+  const ingestSample = (sampleEvt) => {
+    const pt = getPageCoordsFromPointer(sampleEvt, stageEl);
+    filteredX = filteredX + smoothAlpha * (pt.x - filteredX);
+    filteredY = filteredY + smoothAlpha * (pt.y - filteredY);
+    const prev = rawPoints[rawPoints.length - 1];
+    if (!prev || Math.hypot(filteredX - prev.x, filteredY - prev.y) < minSampleDist) return;
+    rawPoints.push({ x: filteredX, y: filteredY });
+  };
+
   const onMove = (e) => {
     if (aborted || e.pointerId !== startEvt.pointerId) return;
-    const pt = getPageCoordsFromPointer(e, stageEl);
-    const prev = rawPoints[rawPoints.length - 1];
-    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
-    rawPoints.push({ x: pt.x, y: pt.y });
-    if (!previewVisible && (!isTouch || Math.hypot(pt.x - startPt.x, pt.y - startPt.y) >= 4)) {
-      ensurePreviewShown();
+    if (isTouch && ((isBlockedFn && isBlockedFn()) || startPinchGen !== pinchGeneration)) {
+      abort();
+      return;
     }
-    if (previewVisible) renderRawPath();
+    // Use getCoalescedEvents() to capture full 120Hz–240Hz native touch/Apple Pencil hardware samples!
+    const samples =
+      typeof e.getCoalescedEvents === 'function'
+        ? e.getCoalescedEvents()
+        : null;
+    if (samples && samples.length > 0) {
+      for (let i = 0; i < samples.length; i++) {
+        ingestSample(samples[i]);
+      }
+    } else {
+      ingestSample(e);
+    }
+
+    if (!previewVisible && rawPoints.length > 1) {
+      const last = rawPoints[rawPoints.length - 1];
+      const screenDist = Math.hypot(last.x - startPt.x, last.y - startPt.y) * state.zoom;
+      if (!isTouch || screenDist >= 10) {
+        ensurePreviewShown();
+      }
+    }
+    schedulePreviewRender();
   };
 
   const onCancel = (e) => {
@@ -2220,6 +2354,23 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
   const onUp = (e) => {
     if (e && e.pointerId !== undefined && e.pointerId !== startEvt.pointerId) return;
     if (aborted) return;
+    if (
+      isTouch &&
+      (startPinchGen !== pinchGeneration ||
+        (isBlockedFn && isBlockedFn()) ||
+        Date.now() - lastPinchEndAt < 260)
+    ) {
+      abort();
+      return;
+    }
+    // Append exact final pointer lift coordinate so stroke endpoints stay crisp
+    if (e && typeof e.clientX === 'number') {
+      const endPt = getPageCoordsFromPointer(e, stageEl);
+      const prev = rawPoints[rawPoints.length - 1];
+      if (prev && Math.hypot(endPt.x - prev.x, endPt.y - prev.y) >= minSampleDist * 0.5) {
+        rawPoints.push(endPt);
+      }
+    }
     cleanup();
 
     if (rawPoints.length < 2) return;
