@@ -48,8 +48,8 @@ jobs:
       - name: Install Cloudflare CLI (cf)
         run: npm install --global cf
 
-      - name: Dry-run validation (Pull Requests)
-        if: github.event_name == 'pull_request'
+      - name: Dry-run validation (dev / Pull Requests)
+        if: github.event_name == 'pull_request' || github.ref_name == 'dev'
         run: cf deploy ./dist --dry-run
 
       - name: Deploy Production (prod)
@@ -59,9 +59,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Deploy Preview (dev / staging)
-        if: github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == 'staging')
-        run: cf previews deploy ./dist --preview-name "${{ github.ref_name }}"
+      - name: Deploy Staging Preview (staging)
+        if: github.event_name != 'pull_request' && github.ref_name == 'staging'
+        run: cf previews deploy ./dist --preview-name staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -10,13 +10,13 @@ This is the persistent knowledge base for **PDF Layer Studio**, a 100% client-si
 
 ## Branching Model
 
-| Branch | Role | Deployment Target |
+| Branch | Role | CI/CD Behavior |
 | :--- | :--- | :--- |
-| `dev` | Active development (default branch) | Cloudflare Workers Preview (`dev-pdf-layer-studio.<subdomain>.workers.dev`) |
-| `staging` | Pre-release / QA verification | Cloudflare Workers Preview (`staging-pdf-layer-studio.<subdomain>.workers.dev`) |
-| `prod` | Production release | Cloudflare Workers Production (`pdf-layer-studio.<subdomain>.workers.dev`) |
+| `dev` | Active development (default branch) | CI only (`node --check` + `cf deploy ./dist --dry-run`; not deployed publicly) |
+| `staging` | Pre-release / QA verification | Cloudflare Workers Preview (`https://staging-pdf-layer-studio.cchokcha.workers.dev`) |
+| `prod` | Production release | Cloudflare Workers Production (`https://pdf-layer-studio.cchokcha.workers.dev`) |
 
 ## Wiki Pages
 
-- [CI/CD & Cloudflare Deployment](./ci-cd-deployment.md) — GitHub Actions workflow, `cloudflare.config.ts`, secrets, and branch preview setup.
+- [CI/CD & Cloudflare Deployment](./ci-cd-deployment.md) — GitHub Actions workflow, `cloudflare.config.ts`, secrets, and branch deployment setup.
 - [Change Log](./log.md) — Chronological log of project infrastructure and feature updates.

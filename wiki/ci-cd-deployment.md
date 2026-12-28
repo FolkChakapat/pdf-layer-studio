@@ -2,6 +2,12 @@
 
 PDF Layer Studio deploys as an assets-only **Cloudflare Worker (Workers Static Assets)** via GitHub Actions using the official Cloudflare CLI (`cf`).
 
+## Live Environments (`cchokcha.workers.dev`)
+
+- **Production (`prod`):** `https://pdf-layer-studio.cchokcha.workers.dev`
+- **Staging Preview (`staging`):** `https://staging-pdf-layer-studio.cchokcha.workers.dev`
+- **Development (`dev`):** Not deployed to Cloudflare (CI validation only, local testing via `python serve.py`).
+
 ## Configuration
 
 - **`cloudflare.config.ts`**: Configures Worker name `pdf-layer-studio`, `workersDev: true`, `previewUrls: true`, and full `observability` (logs + traces).
@@ -10,9 +16,9 @@ PDF Layer Studio deploys as an assets-only **Cloudflare Worker (Workers Static A
   1. Validates every file in `js/*.js` using `node --check`.
   2. Packages only web runtime files (`index.html`, `css/`, `js/`) into `dist/` (excluding `serve.py`, `README.md`, `wiki/`, and repo metadata).
   3. Installs `cf` globally on Node.js 24 and runs:
-     - **Pull requests (`staging`, `prod`):** `cf deploy ./dist --dry-run` (no secrets needed).
+     - **Push to `dev` or Pull Requests (`staging`, `prod`):** `cf deploy ./dist --dry-run` (CI validation only, no secrets needed, no public deployment).
+     - **Push to `staging`:** `cf previews deploy ./dist --preview-name staging` → Staging Preview URL.
      - **Push to `prod`:** `cf deploy ./dist` → Production `workers.dev` URL.
-     - **Push to `dev` or `staging`:** `cf previews deploy ./dist --preview-name "${{ github.ref_name }}"` → Isolated branch Preview URL.
   4. Supports manual runs via `workflow_dispatch` and cancels superseded runs per branch via `concurrency`.
 
 ## Required GitHub Repository Secrets
@@ -25,4 +31,4 @@ Configured under **Settings → Secrets and variables → Actions**:
 ## Free-Tier Notes
 
 - Static asset requests served directly by Workers Static Assets are **free and unlimited**.
-- GitHub Actions runs build/validation directly on GitHub runners and uploads prebuilt assets via `cf`, keeping deployments fast (~20–30s) and independent of Cloudflare Git build quotas.
+- GitHub Actions runs build/validation directly on GitHub runners and uploads prebuilt assets via `cf`, keeping deployments fast (~14–18s) and independent of Cloudflare Git build quotas.
