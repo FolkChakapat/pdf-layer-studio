@@ -244,7 +244,7 @@ export const state = {
   },
 
   highlightSettings: {
-    mode: 'shape', // 'shape' | 'pen'
+    mode: 'pen', // 'pen' (default) | 'shape'
     color: '#fde047',
     strokeWidth: 18,
     opacity: 0.45,

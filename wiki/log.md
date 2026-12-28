@@ -1,5 +1,10 @@
 # Project Log
 
+## 2026-12-29 — Set Highlight Default Mode to Pen
+
+- Changed `state.highlightSettings.mode` default from `'shape'` to `'pen'` in `js/state.js` and updated initial `#highlight-quick-options` toggle state in `index.html` (showing `[ปากกา | กรอบ]` with `ปากกา` active and tip size slider visible by default).
+- Bumped Service Worker cache version to `pdf-layer-studio-v4` in `sw.js`.
+
 ## 2026-12-29 — Per-Tool Sticky Settings & iOS Portrait Popover Clipping Fix
 
 - **Per-Tool Sticky / Auto-Reset Settings (`js/state.js`, `js/renderer.js`, `js/app.js`, `index.html`, `css/styles.css`):**
