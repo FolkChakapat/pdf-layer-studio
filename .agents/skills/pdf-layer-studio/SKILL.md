@@ -112,6 +112,9 @@ Fix any reported errors and re-run until validation exits with code `0`.
 
 ### 5. Deliver to the User
 
-Give the user the output `.pdflayer.json` file path and remind them they can open
-it directly in **PDF Layer Studio** via drag-and-drop onto the page or the
-**Open Project** button, edit every layer freely, and export to PDF.
+Give the user the output `.pdflayer.json` file path (or JSON snippet if requested)
+and remind them they can open or insert it directly in **PDF Layer Studio** via
+the **Import JSON** (`นำเข้า JSON`) modal (choosing a file or pasting JSON text,
+either to start a fresh project or to insert between existing pages) or by
+drag-and-dropping the file onto the page, then edit every layer freely and export
+to PDF.

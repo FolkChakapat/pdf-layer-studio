@@ -2205,6 +2205,138 @@ body.resizing-col * {
   color: var(--text-secondary);
 }
 
+/* Import JSON Modal */
+.import-json-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.import-json-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.import-json-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.import-json-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.import-json-textarea {
+  width: 100%;
+  min-height: 155px;
+  max-height: 260px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.import-json-textarea:focus {
+  border-color: var(--accent);
+}
+
+.import-json-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-input);
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.import-json-dropzone svg {
+  color: #a5b4fc;
+}
+.import-json-dropzone p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.import-json-dropzone small {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.import-json-dropzone.drag-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.import-json-status {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+.import-json-status.is-valid {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.1);
+  color: #86efac;
+}
+.import-json-status.is-error {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+}
+
+.import-placement-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.import-position-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.import-position-row .prop-select {
+  flex: 1 1 200px;
+}
+
+.import-after-page-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.import-after-page-wrap label {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.import-after-page-wrap input {
+  width: 64px;
+}
+.import-after-page-wrap small {
+  margin: 0;
+  white-space: nowrap;
+}
+
 .export-progress-wrap {
   display: flex;
   flex-direction: column;

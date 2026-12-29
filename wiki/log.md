@@ -1,5 +1,23 @@
 # Project Log
 
+## 2026-12-29 — Import JSON Modal (File or Raw Text, Start Fresh or Insert Between Pages)
+
+- **Flexible JSON Project Importer (`js/projectIO.js`):**
+  - Added `parseProjectJsonText()` (auto-strips UTF-8 BOM and Markdown ```` ```json ... ``` ```` code fences, validates schema, and returns page/layer/source counts) and `importProjectJsonData()` / `importProjectFromText()`.
+  - Supports both full-project replacement (`mode: 'replace'`) and **mid-document page insertion (`mode: 'insert'`)** at `after-selected`, `before-selected`, `start`, `end`, or `after-page` (exact 1-based slot) with collision-free ID remapping (`sources`, `pages`, `groups`, `layers`, and bound connector `startBind`/`endBind` + `syncConnectedLines()`) and full single-step Undo (`pushHistory()`).
+- **Import JSON Modal & Multi-Entry UI (`index.html`, `css/styles.css`, `js/app.js`):**
+  - Added `#import-json-modal` with segmented **Paste JSON Text** (monospace textarea + Clipboard paste + Clear) and **Choose File** (drag-and-drop zone + `.json`/`.pdflayer.json` picker) tabs, live validation/summary preview, and dynamic placement controls whenever the workspace already contains pages.
+  - Added entry points on the Empty Welcome Screen (`#btn-welcome-import-json`), Desktop Topbar (`#btn-load-project`), Left Pages Sidebar (`#btn-sidebar-import-json`), Full-Screen Page Grid Modal (`#btn-grid-import-json`), and Adaptive Mobile/Tablet More Sheet (`#btn-more-import-json`); dragging a `.json` file onto an existing workspace now opens `#import-json-modal` preloaded so users can insert without accidentally replacing open work.
+- Bumped Service Worker cache to `pdf-layer-studio-v10` (`sw.js`) and verified live across Desktop (`1440×900`, fenced text import + file insert between pages + Undo) and Mobile (`390×844`) with 0 console errors.
+
+## 2026-12-29 — Portable `pdf-layer-studio` Agent Skill
+
+- Created a self-contained, portable AI agent skill under `.agents/skills/pdf-layer-studio/` (and installed a matching global copy at `~/.gemini/config/skills/pdf-layer-studio/` for cross-workspace use):
+  - `SKILL.md`: End-to-end authoring workflow, page size presets, layout/typography guidelines, and verification steps for generating `.pdflayer.json` projects.
+  - `references/schema.md`: Full `.pdflayer.json` v1 specification covering top-level envelope, base64 PDF `sources`, blank/PDF pages, `groups`, `text`, all 10 `SHAPE_TYPES`, smart `line` connectors (`startBind`/`endBind`, `straight`/`elbow`/`curved`), `highlight`, multi-stroke `draw`, and `image` layers.
+  - `scripts/validate_project.py`: Zero-dependency Python 3 validator, UTF-8/BOM-safe parser, `--fix` auto-syncer (computes exact rotated anchor points + connector bounding boxes and normalizes `worldStrokes` on `draw` layers), plus `embed-image` and `embed-pdf` asset helpers.
+- Verified `--fix --strict` validation and `embed-image` end-to-end (`0 errors, 0 warnings`).
+
 ## 2026-12-29 — Mobile Visual-Viewport Lock & Toolbar Auto-Scaling on Browser Zoom
 
 - **Prevented Browser-Level Page Zoom Clipping Toolbars Off-Screen (`index.html`, `css/styles.css`, `js/app.js`, `js/interactions.js`, `sw.js`):**

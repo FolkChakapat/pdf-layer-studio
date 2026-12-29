@@ -130,12 +130,13 @@
       </div>
 
       <div class="topbar-right">
-        <label id="btn-load-project" for="input-project-file" class="btn btn-ghost desktop-only" role="button" tabindex="0" title="เปิดไฟล์โปรเจกต์ (.json) กลับมาแก้ไขต่อ">
+        <button type="button" id="btn-load-project" class="btn btn-ghost desktop-only" title="นำเข้าหรือแทรกหน้าจาก JSON (เลือกไฟล์หรือวางข้อความ)">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/>
+            <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>
           </svg>
-          <span>เปิดโปรเจกต์</span>
-        </label>
+          <span>นำเข้า JSON</span>
+        </button>
         <button id="btn-save-project" class="btn btn-ghost desktop-only" title="บันทึกโปรเจกต์พร้อม Layer ทั้งหมดเป็น JSON">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
@@ -203,6 +204,7 @@
                 <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
               </svg>
             </button>
+            <button type="button" id="btn-sidebar-import-json" class="btn-icon-sm mono-sm" title="นำเข้า / แทรกหน้าจาก JSON (ไฟล์หรือข้อความ)" aria-label="นำเข้า JSON">{}</button>
             <label id="btn-sidebar-add-pdf" for="input-pdf-file" class="btn-icon-sm" role="button" tabindex="0" title="เพิ่มไฟล์ PDF">+</label>
             <button id="btn-close-left-drawer" class="btn-icon-sm adaptive-only" title="ปิดแผงหน้าเอกสาร" aria-label="ปิด">✕</button>
           </div>
@@ -445,6 +447,7 @@
               <div class="drop-actions">
                 <label id="btn-welcome-import" for="input-pdf-file" class="btn btn-primary" role="button" tabindex="0">เลือกไฟล์ PDF</label>
                 <button id="btn-welcome-blank" class="btn btn-secondary">เริ่มจากหน้าเปล่า A4</button>
+                <button type="button" id="btn-welcome-import-json" class="btn btn-secondary">นำเข้า JSON</button>
                 <button id="btn-welcome-demo" class="btn btn-ghost">โหลดเอกสาร Demo</button>
               </div>
               <div id="autosave-recovery-bar" class="autosave-recovery hidden">
@@ -736,12 +739,13 @@
           </svg>
           <span>เลขหน้า/ลายน้ำ</span>
         </button>
-        <label for="input-project-file" class="more-action-card" data-close-more="true" role="button" tabindex="0">
+        <button type="button" id="btn-more-import-json" class="more-action-card">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/>
+            <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>
           </svg>
-          <span>เปิดโปรเจกต์</span>
-        </label>
+          <span>นำเข้า JSON</span>
+        </button>
         <button type="button" id="btn-more-save-project" class="more-action-card">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
@@ -926,6 +930,7 @@
           <div class="divider-v"></div>
           <label for="input-pdf-file" class="btn btn-secondary" role="button" tabindex="0">+ เพิ่ม PDF</label>
           <button type="button" id="btn-grid-add-blank" class="btn btn-ghost">+ หน้าเปล่า</button>
+          <button type="button" id="btn-grid-import-json" class="btn btn-ghost">+ นำเข้า JSON</button>
           <button type="button" id="btn-grid-select-all" class="btn btn-ghost" title="เลือกทุกหน้า">เลือกทั้งหมด</button>
           <div class="divider-v"></div>
           <button type="button" id="btn-grid-rotate" class="btn-icon" title="หมุนหน้าที่เลือก 90°" disabled>↻</button>
@@ -943,6 +948,99 @@
 
       <div class="page-grid-footer">
         <span>คลิกเพื่อเลือก • <kbd>Ctrl</kbd>+คลิก เลือกหลายหน้า • <kbd>Shift</kbd>+คลิก เลือกเป็นช่วง • ลากเพื่อสลับลำดับหน้า (ย้ายได้ทั้งกลุ่ม) • ดับเบิลคลิกเพื่อเปิดแก้ไขหน้านั้น</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import JSON Modal (File or Raw JSON Text, Start Fresh or Insert Between Pages) -->
+  <div id="import-json-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="import-json-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="import-json-modal-title">นำเข้า / แทรกหน้าจาก JSON (Import JSON)</h3>
+        <button type="button" id="btn-close-import-json-modal" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="seg-group" id="import-json-tabs" role="tablist">
+          <button type="button" id="btn-import-tab-text" class="seg-btn active" data-import-tab="text" role="tab" aria-selected="true">วางข้อความ JSON (Text)</button>
+          <button type="button" id="btn-import-tab-file" class="seg-btn" data-import-tab="file" role="tab" aria-selected="false">เลือกไฟล์ (.json)</button>
+        </div>
+
+        <!-- Pane 1: Paste JSON Text -->
+        <div id="import-json-pane-text" class="import-json-pane">
+          <div class="import-json-toolbar">
+            <label for="import-json-textarea" class="import-json-label">วางโค้ด JSON โปรเจกต์ (.pdflayer.json)</label>
+            <div class="import-json-toolbar-actions">
+              <button type="button" id="btn-import-paste-clipboard" class="btn btn-ghost btn-sm-toggle" title="วางข้อความจากคลิปบอร์ด">วางจากคลิปบอร์ด</button>
+              <button type="button" id="btn-import-clear-text" class="btn btn-ghost btn-sm-toggle" title="ล้างข้อความ">ล้าง</button>
+            </div>
+          </div>
+          <textarea
+            id="import-json-textarea"
+            class="import-json-textarea"
+            rows="8"
+            spellcheck="false"
+            placeholder='วางข้อความ JSON ที่นี่ (รองรับทั้งไฟล์ .pdflayer.json หรือก๊อปมาจากแชต AI พร้อม ```json ... ```)...'
+          ></textarea>
+        </div>
+
+        <!-- Pane 2: Choose / Drop JSON File -->
+        <div id="import-json-pane-file" class="import-json-pane hidden">
+          <div id="import-json-file-dropzone" class="import-json-dropzone">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <path d="M10 13l-2 2 2 2"/>
+              <path d="M14 13l2 2-2 2"/>
+            </svg>
+            <p id="import-json-file-title">ลากไฟล์ <code>.pdflayer.json</code> หรือ <code>.json</code> มาวางที่นี่</p>
+            <small id="import-json-file-meta">หรือกดปุ่มด้านล่างเพื่อเลือกไฟล์จากเครื่องของคุณ</small>
+            <label for="input-project-file" class="btn btn-secondary" role="button" tabindex="0">เลือกไฟล์ JSON...</label>
+          </div>
+        </div>
+
+        <!-- Live Validation & Summary Preview -->
+        <div id="import-json-status" class="import-json-status">
+          รองรับรูปแบบ <code>pdf-layer-studio-project</code> ทั้งแบบไฟล์และข้อความ
+        </div>
+
+        <!-- Placement Options (visible whenever the workspace already has >= 1 page) -->
+        <div id="import-json-placement" class="form-field hidden">
+          <label>ตำแหน่งที่ต้องการนำเข้า</label>
+          <div class="radio-cards">
+            <label class="radio-card import-placement-card">
+              <input type="radio" name="import-json-mode" value="insert" checked />
+              <div class="import-placement-content">
+                <strong>แทรก / เพิ่มหน้าเข้าเอกสารปัจจุบัน</strong>
+                <small>รวมหน้าและ Layer จาก JSON เข้ากับงานที่ทำอยู่ (กด Undo ย้อนกลับได้)</small>
+                <div id="import-json-position-row" class="import-position-row">
+                  <select id="import-json-position" class="prop-select">
+                    <option value="after-selected" selected>แทรกหลังหน้าปัจจุบัน</option>
+                    <option value="before-selected">แทรกก่อนหน้าปัจจุบัน</option>
+                    <option value="start">แทรกไว้หน้าแรกสุด (หน้า 1)</option>
+                    <option value="end">ต่อท้ายสุดของเอกสาร</option>
+                    <option value="after-page">ระบุตำแหน่งหลังหน้าที่...</option>
+                  </select>
+                  <div id="import-json-after-page-wrap" class="import-after-page-wrap hidden">
+                    <label for="import-json-after-page">หลังหน้า</label>
+                    <input type="number" id="import-json-after-page" class="prop-input" min="0" value="1" />
+                    <small>(0 = หน้าแรกสุด)</small>
+                  </div>
+                </div>
+              </div>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="import-json-mode" value="replace" />
+              <div>
+                <strong>เปิดเป็นโปรเจกต์ใหม่ (แทนที่เอกสารเดิมทั้งหมด)</strong>
+                <small>ล้างหน้าเอกสารเดิมทั้งหมดแล้วเปิดเฉพาะโปรเจกต์จาก JSON นี้</small>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-import-json" class="btn btn-ghost">ยกเลิก</button>
+        <button type="button" id="btn-confirm-import-json" class="btn btn-primary" disabled>นำเข้า JSON</button>
       </div>
     </div>
   </div>

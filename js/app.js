@@ -51,6 +51,8 @@ import { importPdfFiles, createDemoPdfFile, exportMergedPdf } from './pdfEngine.
 import {
   createProjectJsonBlob,
   loadProjectFromFile,
+  parseProjectJsonText,
+  importProjectJsonData,
   downloadBlob,
   shareBlobFile,
   canShareFile,
@@ -905,13 +907,345 @@ function initBindings() {
     }
   });
 
+  /* ==================== Import JSON Modal (File or Text, Replace or Insert Between Pages) ==================== */
+  const importJsonModal = document.getElementById('import-json-modal');
+  const importJsonTabs = document.getElementById('import-json-tabs');
+  const importJsonPaneText = document.getElementById('import-json-pane-text');
+  const importJsonPaneFile = document.getElementById('import-json-pane-file');
+  const importJsonTextarea = document.getElementById('import-json-textarea');
+  const importJsonDropzone = document.getElementById('import-json-file-dropzone');
+  const importJsonFileTitle = document.getElementById('import-json-file-title');
+  const importJsonFileMeta = document.getElementById('import-json-file-meta');
+  const importJsonStatus = document.getElementById('import-json-status');
+  const importJsonPlacement = document.getElementById('import-json-placement');
+  const importJsonPositionSelect = document.getElementById('import-json-position');
+  const importJsonAfterPageWrap = document.getElementById('import-json-after-page-wrap');
+  const importJsonAfterPageInput = document.getElementById('import-json-after-page');
+  const btnConfirmImportJson = document.getElementById('btn-confirm-import-json');
+
+  let activeImportJsonTab = 'text'; // 'text' | 'file'
+  let parsedTextState = { parsed: null, error: null };
+  let parsedFileState = { parsed: null, error: null, fileName: '', fileSize: 0 };
+
+  const formatFileSize = (bytes) => {
+    if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  const getSelectedImportMode = () => {
+    if (state.pages.length === 0) return 'replace';
+    const checked = document.querySelector('input[name="import-json-mode"]:checked');
+    return checked?.value === 'replace' ? 'replace' : 'insert';
+  };
+
+  const updateImportJsonPlacementUI = () => {
+    const hasPages = state.pages.length > 0;
+    importJsonPlacement?.classList.toggle('hidden', !hasPages);
+    if (!hasPages) return;
+
+    const total = state.pages.length;
+    const selIdx = state.pages.findIndex((p) => p.id === state.selectedPageId);
+    const curNum = selIdx >= 0 ? selIdx + 1 : total;
+
+    if (importJsonPositionSelect) {
+      const optAfter = importJsonPositionSelect.querySelector('option[value="after-selected"]');
+      const optBefore = importJsonPositionSelect.querySelector('option[value="before-selected"]');
+      const optEnd = importJsonPositionSelect.querySelector('option[value="end"]');
+      if (optAfter) optAfter.textContent = `แทรกหลังหน้าปัจจุบัน (หน้า ${curNum})`;
+      if (optBefore) optBefore.textContent = `แทรกก่อนหน้าปัจจุบัน (หน้า ${curNum})`;
+      if (optEnd) optEnd.textContent = `ต่อท้ายสุดของเอกสาร (หลังหน้า ${total})`;
+    }
+
+    if (importJsonAfterPageInput) {
+      importJsonAfterPageInput.max = String(total);
+      const curVal = parseInt(importJsonAfterPageInput.value, 10);
+      if (!Number.isFinite(curVal) || curVal < 0 || curVal > total) {
+        importJsonAfterPageInput.value = String(curNum);
+      }
+    }
+
+    const mode = getSelectedImportMode();
+    const posRow = document.getElementById('import-json-position-row');
+    if (posRow) {
+      posRow.style.opacity = mode === 'insert' ? '1' : '0.45';
+      posRow.style.pointerEvents = mode === 'insert' ? '' : 'none';
+    }
+    const isAfterPage = importJsonPositionSelect?.value === 'after-page';
+    importJsonAfterPageWrap?.classList.toggle('hidden', !isAfterPage);
+  };
+
+  const renderImportJsonStatus = () => {
+    const cur = activeImportJsonTab === 'file' ? parsedFileState : parsedTextState;
+    importJsonStatus?.classList.remove('is-valid', 'is-error');
+
+    if (cur.parsed) {
+      const { pageCount, layerCount, sourceCount } = cur.parsed;
+      const srcNote = sourceCount > 0 ? ` • ไฟล์ PDF ต้นฉบับ ${sourceCount} ไฟล์` : '';
+      if (importJsonStatus) {
+        importJsonStatus.classList.add('is-valid');
+        importJsonStatus.textContent = `✓ พร้อมนำเข้า: พบ ${pageCount} หน้า, ${layerCount} เลเยอร์${srcNote}`;
+      }
+      if (btnConfirmImportJson) {
+        btnConfirmImportJson.disabled = false;
+        const mode = getSelectedImportMode();
+        btnConfirmImportJson.textContent =
+          mode === 'insert' && state.pages.length > 0
+            ? `แทรก ${pageCount} หน้าเข้าเอกสาร`
+            : `เปิดโปรเจกต์ (${pageCount} หน้า)`;
+      }
+    } else if (cur.error) {
+      if (importJsonStatus) {
+        importJsonStatus.classList.add('is-error');
+        importJsonStatus.textContent = `✕ ${cur.error}`;
+      }
+      if (btnConfirmImportJson) {
+        btnConfirmImportJson.disabled = true;
+        btnConfirmImportJson.textContent = 'นำเข้า JSON';
+      }
+    } else {
+      if (importJsonStatus) {
+        importJsonStatus.innerHTML = 'รองรับรูปแบบ <code>pdf-layer-studio-project</code> ทั้งแบบไฟล์และข้อความ';
+      }
+      if (btnConfirmImportJson) {
+        btnConfirmImportJson.disabled = true;
+        btnConfirmImportJson.textContent = 'นำเข้า JSON';
+      }
+    }
+  };
+
+  const evaluateImportJsonText = () => {
+    const raw = importJsonTextarea?.value || '';
+    if (!raw.trim()) {
+      parsedTextState = { parsed: null, error: null };
+    } else {
+      try {
+        parsedTextState = { parsed: parseProjectJsonText(raw), error: null };
+      } catch (err) {
+        parsedTextState = { parsed: null, error: err.message || String(err) };
+      }
+    }
+    renderImportJsonStatus();
+  };
+
+  const loadImportJsonFileForModal = async (file) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseProjectJsonText(text);
+      parsedFileState = { parsed, error: null, fileName: file.name, fileSize: file.size };
+      if (importJsonFileTitle) {
+        importJsonFileTitle.textContent = `เลือกไฟล์แล้ว: ${file.name}`;
+      }
+      if (importJsonFileMeta) {
+        importJsonFileMeta.textContent = `ขนาด ${formatFileSize(file.size)} • กดปุ่มด้านล่างเพื่อเปลี่ยนไฟล์`;
+      }
+    } catch (err) {
+      parsedFileState = {
+        parsed: null,
+        error: err.message || String(err),
+        fileName: file.name,
+        fileSize: file.size,
+      };
+      if (importJsonFileTitle) {
+        importJsonFileTitle.textContent = `ไฟล์: ${file.name}`;
+      }
+      if (importJsonFileMeta) {
+        importJsonFileMeta.textContent = `ขนาด ${formatFileSize(file.size)} • ไม่สามารถอ่านโปรเจกต์จากไฟล์นี้ได้`;
+      }
+    }
+    renderImportJsonStatus();
+  };
+
+  const switchImportJsonTab = (tab) => {
+    activeImportJsonTab = tab === 'file' ? 'file' : 'text';
+    importJsonTabs?.querySelectorAll('[data-import-tab]').forEach((btn) => {
+      const active = btn.dataset.importTab === activeImportJsonTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    importJsonPaneText?.classList.toggle('hidden', activeImportJsonTab !== 'text');
+    importJsonPaneFile?.classList.toggle('hidden', activeImportJsonTab !== 'file');
+    renderImportJsonStatus();
+  };
+
+  const openImportJsonModal = async ({ tab = 'text', preloadedFile = null, preloadedText = '' } = {}) => {
+    if (!importJsonModal) return;
+
+    // Reset transient file selection unless a file was explicitly preloaded (e.g. via drag-drop)
+    parsedFileState = { parsed: null, error: null, fileName: '', fileSize: 0 };
+    if (importJsonFileTitle) {
+      importJsonFileTitle.innerHTML = 'ลากไฟล์ <code>.pdflayer.json</code> หรือ <code>.json</code> มาวางที่นี่';
+    }
+    if (importJsonFileMeta) {
+      importJsonFileMeta.textContent = 'หรือกดปุ่มด้านล่างเพื่อเลือกไฟล์จากเครื่องของคุณ';
+    }
+
+    if (preloadedText && importJsonTextarea) {
+      importJsonTextarea.value = preloadedText;
+    } else if (!preloadedFile && importJsonTextarea) {
+      importJsonTextarea.value = '';
+    }
+    parsedTextState = { parsed: null, error: null };
+
+    // Default placement: Insert after current page when working on an existing document
+    const insertRadio = document.querySelector('input[name="import-json-mode"][value="insert"]');
+    const replaceRadio = document.querySelector('input[name="import-json-mode"][value="replace"]');
+    if (state.pages.length > 0 && insertRadio) {
+      insertRadio.checked = true;
+      if (importJsonPositionSelect) importJsonPositionSelect.value = 'after-selected';
+    } else if (replaceRadio) {
+      replaceRadio.checked = true;
+    }
+
+    updateImportJsonPlacementUI();
+    switchImportJsonTab(preloadedFile ? 'file' : tab);
+    importJsonModal.classList.remove('hidden');
+
+    if (preloadedFile) {
+      await loadImportJsonFileForModal(preloadedFile);
+    } else if (preloadedText) {
+      evaluateImportJsonText();
+    } else if (activeImportJsonTab === 'text') {
+      setTimeout(() => importJsonTextarea?.focus(), 30);
+    }
+  };
+
+  const closeImportJsonModal = () => {
+    importJsonModal?.classList.add('hidden');
+  };
+
+  window.openImportJsonModalGlobal = openImportJsonModal;
+
+  ['btn-load-project', 'btn-welcome-import-json', 'btn-sidebar-import-json'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => {
+      openImportJsonModal({ tab: 'text' });
+    });
+  });
+
+  importJsonTabs?.querySelectorAll('[data-import-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchImportJsonTab(btn.dataset.importTab));
+  });
+
+  importJsonTextarea?.addEventListener('input', evaluateImportJsonText);
+
+  document.getElementById('btn-import-paste-clipboard')?.addEventListener('click', async () => {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.readText) {
+        showToast('เบราว์เซอร์นี้ไม่รองรับการอ่านคลิปบอร์ดอัตโนมัติ กรุณากด Ctrl+V ในช่องข้อความ', 'info');
+        importJsonTextarea?.focus();
+        return;
+      }
+      const clipText = await navigator.clipboard.readText();
+      if (!clipText || !clipText.trim()) {
+        showToast('ไม่พบข้อความในคลิปบอร์ด', 'info');
+        return;
+      }
+      if (importJsonTextarea) {
+        importJsonTextarea.value = clipText;
+        evaluateImportJsonText();
+      }
+    } catch (err) {
+      console.warn('Clipboard read blocked:', err);
+      showToast('ไม่สามารถอ่านคลิปบอร์ดได้ กรุณากด Ctrl+V วางลงในช่องข้อความโดยตรง', 'info');
+      importJsonTextarea?.focus();
+    }
+  });
+
+  document.getElementById('btn-import-clear-text')?.addEventListener('click', () => {
+    if (importJsonTextarea) {
+      importJsonTextarea.value = '';
+      evaluateImportJsonText();
+      importJsonTextarea.focus();
+    }
+  });
+
+  // Drag & Drop inside the Import JSON File Dropzone
+  if (importJsonDropzone) {
+    importJsonDropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      importJsonDropzone.classList.add('drag-over');
+    });
+    importJsonDropzone.addEventListener('dragleave', () => {
+      importJsonDropzone.classList.remove('drag-over');
+    });
+    importJsonDropzone.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      importJsonDropzone.classList.remove('drag-over');
+      const file = Array.from(e.dataTransfer?.files || []).find((f) =>
+        f.name.toLowerCase().endsWith('.json') || f.type === 'application/json' || f.type === 'text/plain'
+      );
+      if (file) {
+        await loadImportJsonFileForModal(file);
+      } else {
+        showToast('กรุณาวางไฟล์ .json หรือ .pdflayer.json', 'error');
+      }
+    });
+  }
+
+  document.querySelectorAll('input[name="import-json-mode"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      updateImportJsonPlacementUI();
+      renderImportJsonStatus();
+    });
+  });
+
+  importJsonPositionSelect?.addEventListener('change', () => {
+    updateImportJsonPlacementUI();
+  });
+
+  document.getElementById('btn-close-import-json-modal')?.addEventListener('click', closeImportJsonModal);
+  document.getElementById('btn-cancel-import-json')?.addEventListener('click', closeImportJsonModal);
+  importJsonModal?.addEventListener('click', (e) => {
+    if (e.target === importJsonModal) closeImportJsonModal();
+  });
+
+  btnConfirmImportJson?.addEventListener('click', () => {
+    const cur = activeImportJsonTab === 'file' ? parsedFileState : parsedTextState;
+    if (!cur.parsed) return;
+    try {
+      const mode = getSelectedImportMode();
+      const position = importJsonPositionSelect?.value || 'after-selected';
+      const afterPageNumber = parseInt(importJsonAfterPageInput?.value || '0', 10);
+      const res = importProjectJsonData(cur.parsed.data, { mode, position, afterPageNumber });
+      closeImportJsonModal();
+      fitPageToViewport();
+      if (res.mode === 'insert') {
+        showToast(
+          `แทรก ${res.addedCount} หน้าจาก JSON ที่ตำแหน่งหน้า ${res.insertedAtIndex + 1} แล้ว (รวม ${state.pages.length} หน้า)`,
+          'success'
+        );
+      } else {
+        showToast(`เปิดโปรเจกต์ JSON สำเร็จ (${res.addedCount} หน้า)`, 'success');
+      }
+    } catch (err) {
+      console.error(err);
+      showToast(`นำเข้า JSON ไม่สำเร็จ: ${err.message || err}`, 'error');
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && importJsonModal && !importJsonModal.classList.contains('hidden')) {
+      closeImportJsonModal();
+    }
+  });
+
   inputProject.addEventListener('change', async () => {
     const file = inputProject.files?.[0];
     if (!file) return;
     try {
-      const count = await loadProjectFromFile(file);
-      fitPageToViewport();
-      showToast(`เปิดโปรเจกต์สำเร็จ (${count} หน้า)`, 'success');
+      if (importJsonModal && !importJsonModal.classList.contains('hidden')) {
+        switchImportJsonTab('file');
+        await loadImportJsonFileForModal(file);
+      } else if (state.pages.length > 0) {
+        await openImportJsonModal({ tab: 'file', preloadedFile: file });
+      } else {
+        const count = await loadProjectFromFile(file);
+        fitPageToViewport();
+        showToast(`เปิดโปรเจกต์สำเร็จ (${count} หน้า)`, 'success');
+      }
     } catch (err) {
       console.error(err);
       showToast(`เปิดโปรเจกต์ไม่สำเร็จ: ${err.message || err}`, 'error');
@@ -1387,9 +1721,13 @@ function initBindings() {
 
     if (projects.length > 0) {
       try {
-        const count = await loadProjectFromFile(projects[0]);
-        fitPageToViewport();
-        showToast(`เปิดโปรเจกต์สำเร็จ (${count} หน้า)`, 'success');
+        if (state.pages.length > 0) {
+          await openImportJsonModal({ tab: 'file', preloadedFile: projects[0] });
+        } else {
+          const count = await loadProjectFromFile(projects[0]);
+          fitPageToViewport();
+          showToast(`เปิดโปรเจกต์สำเร็จ (${count} หน้า)`, 'success');
+        }
       } catch (err) {
         showToast(`เปิดโปรเจกต์ไม่สำเร็จ: ${err.message || err}`, 'error');
       }
@@ -2000,6 +2338,13 @@ function initPageGridOrganizer() {
     }
   });
 
+  document.getElementById('btn-grid-import-json')?.addEventListener('click', () => {
+    close();
+    if (typeof window.openImportJsonModalGlobal === 'function') {
+      window.openImportJsonModalGlobal({ tab: 'text' });
+    }
+  });
+
   document.getElementById('btn-grid-select-all')?.addEventListener('click', () => {
     if (state.pages.length === 0) return;
     if (state.selectedPageIds.length === state.pages.length) {
@@ -2207,6 +2552,12 @@ function initAdaptiveLayout() {
   document.getElementById('btn-more-batch')?.addEventListener('click', () => {
     closeAllPanels();
     document.getElementById('btn-batch-overlay')?.click();
+  });
+  document.getElementById('btn-more-import-json')?.addEventListener('click', () => {
+    closeAllPanels();
+    if (typeof window.openImportJsonModalGlobal === 'function') {
+      window.openImportJsonModalGlobal({ tab: 'text' });
+    }
   });
   document.getElementById('btn-more-save-project')?.addEventListener('click', () => {
     closeAllPanels();

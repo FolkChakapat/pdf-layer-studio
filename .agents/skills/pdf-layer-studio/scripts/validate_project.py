@@ -605,7 +605,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return 1
 
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         print(f"Error: Failed to parse JSON: {exc}", file=sys.stderr)
         return 1
