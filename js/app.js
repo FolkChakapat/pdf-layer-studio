@@ -1062,6 +1062,8 @@ function initBindings() {
   document.getElementById('btn-zoom-in').addEventListener('click', () => setZoom(state.zoom + 0.15));
   document.getElementById('btn-zoom-out').addEventListener('click', () => setZoom(state.zoom - 0.15));
   document.getElementById('btn-zoom-fit').addEventListener('click', () => fitPageToViewport());
+  document.getElementById('btn-zoom-100')?.addEventListener('click', () => setZoom(1.0));
+  document.getElementById('btn-zoom-fit-btn')?.addEventListener('click', () => fitPageToViewport());
 
   // Ctrl / Cmd + Wheel & macOS Trackpad Pinch-to-Zoom on viewport
   document.getElementById('canvas-viewport').addEventListener(
@@ -2148,6 +2150,11 @@ function initBindings() {
       fitPageToViewport();
       return;
     }
+    if (mod && (code === 'Digit1' || e.key === '1')) {
+      e.preventDefault();
+      setZoom(1.0);
+      return;
+    }
     if (mod && (code === 'KeyD' || keyLower === 'd')) {
       const page = getSelectedPage();
       if (page && (state.selectedLayerIds.length || state.selectedLayerId)) {
@@ -2228,6 +2235,7 @@ function initBindings() {
       } else if (e.key === '+' || e.key === '=') setZoom(state.zoom + 0.15);
       else if (e.key === '-') setZoom(state.zoom - 0.15);
       else if (code === 'Digit0' || e.key === '0') fitPageToViewport();
+      else if (code === 'Digit1' || e.key === '1') setZoom(1.0);
     }
   });
 }
@@ -2809,6 +2817,14 @@ function initAdaptiveLayout() {
   document.getElementById('btn-more-zoom-in')?.addEventListener('click', () => setZoom(state.zoom + 0.15));
   document.getElementById('btn-more-zoom-out')?.addEventListener('click', () => setZoom(state.zoom - 0.15));
   document.getElementById('btn-more-zoom-fit')?.addEventListener('click', () => {
+    fitPageToViewport();
+    closeAllPanels();
+  });
+  document.getElementById('btn-more-zoom-100')?.addEventListener('click', () => {
+    setZoom(1.0);
+    closeAllPanels();
+  });
+  document.getElementById('btn-more-zoom-fit-btn')?.addEventListener('click', () => {
     fitPageToViewport();
     closeAllPanels();
   });

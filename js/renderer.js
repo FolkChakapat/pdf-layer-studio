@@ -149,8 +149,11 @@ export function renderChrome() {
   if (btnSave) btnSave.disabled = state.pages.length === 0;
   if (btnBatch) btnBatch.disabled = state.pages.length === 0;
   if (btnExpandPages) btnExpandPages.disabled = state.pages.length === 0;
-  if (zoomReadout) zoomReadout.textContent = `${Math.round(state.zoom * 100)}%`;
-  if (statusCursor) statusCursor.textContent = `${Math.round(state.zoom * 100)}%`;
+  const zoomPct = Math.round(state.zoom * 100);
+  if (zoomReadout) zoomReadout.textContent = `${zoomPct}%`;
+  if (statusCursor) statusCursor.textContent = `${zoomPct}%`;
+  document.getElementById('btn-zoom-100')?.classList.toggle('active', zoomPct === 100);
+  document.getElementById('btn-more-zoom-100')?.classList.toggle('active', zoomPct === 100);
 
   // Sync adaptive More Sheet controls & zoom readout
   const moreZoomFit = document.getElementById('btn-more-zoom-fit');

@@ -1,5 +1,10 @@
 # Project Log
 
+## 2026-12-29 — Quick Zoom Shortcuts (`100%` & `Fit to Screen`)
+
+- Added dedicated **`100%`** (`#btn-zoom-100`, shortcut `Ctrl+1`/`⌘1`/`1`, highlighted when at `100%`) and **`Fit to Screen`** (`#btn-zoom-fit-btn`, shortcut `Ctrl+0`/`⌘0`/`0`) quick buttons inside `.zoom-controls` on Desktop/Tablet and inside `#more-actions-sheet` on Mobile/Tablet (`index.html`, `css/styles.css`, `js/app.js`, `js/renderer.js`, `js/i18n.js`).
+- Bumped Service Worker cache to `pdf-layer-studio-v13` (`sw.js`).
+
 ## 2026-12-29 — Hyperlinks (Text/Image/Shapes + PDF Link Annotations), Multi-Line Watermark Fix, Curved Arrow Default & Skill Update
 
 - **Clickable Hyperlinks on Text, Images & Shapes (`js/state.js`, `js/renderer.js`, `js/pdfEngine.js`, `js/i18n.js`, `css/styles.css`):**
