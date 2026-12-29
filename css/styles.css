@@ -641,6 +641,32 @@ html, body {
   align-items: center;
 }
 
+.tool-split {
+  border-radius: var(--radius-sm);
+}
+
+.tool-split-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 7px;
+}
+
+.tool-split-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 0 5px;
+  min-width: 22px;
+  justify-content: center;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tool-split.active .tool-split-main,
+.tool-split.active .tool-split-caret {
+  background: var(--accent-soft);
+  border-color: rgba(99, 102, 241, 0.45);
+  color: #c7d2fe;
+}
+
 .tool-btn.has-caret {
   gap: 5px;
 }
@@ -802,6 +828,99 @@ html, body {
   gap: 10px;
   flex-shrink: 0;
   margin: 0 auto;
+}
+
+.quick-color-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.quick-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.quick-swatch:hover {
+  transform: scale(1.14);
+  border-color: rgba(255, 255, 255, 0.75);
+}
+
+.quick-swatch.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--accent);
+  transform: scale(1.1);
+}
+
+/* Page Size Presets Modal Grid */
+.page-size-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.page-size-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.page-size-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+}
+
+.page-size-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.page-size-preview {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.page-size-preview-box {
+  border: 1.5px solid #a5b4fc;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+}
+
+.page-size-card-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.page-size-card-meta strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-size-card-meta small {
+  font-size: 10.5px;
+  color: var(--text-secondary);
 }
 
 .hl-mode-seg {
@@ -1037,10 +1156,10 @@ kbd {
   margin-right: 3px;
 }
 
-/* Page Stage */
+/* Page Stage (generous pasteboard padding + visible overflow so off-board elements remain visible!) */
 .page-stage-wrapper {
   margin: auto;
-  padding: 36px;
+  padding: 56px;
 }
 
 .page-stage {
@@ -1157,7 +1276,7 @@ kbd {
 .layers-container {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 /* Anchor Ports Overlay for Smart Connectors */
@@ -1820,6 +1939,7 @@ body.resizing-col * {
 .prop-range-row input[type="range"] {
   flex: 1;
   accent-color: var(--accent);
+  touch-action: pan-x;
 }
 
 .seg-group {

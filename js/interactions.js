@@ -13,6 +13,7 @@ import {
   state,
   SHAPE_TYPES,
   LINE_TYPES,
+  DEFAULT_FONT_SIZE,
   createId,
   getSelectedPage,
   getSelectedLayers,
@@ -1092,7 +1093,8 @@ export function initCanvasInteractions() {
     viewport.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' || !e.isPrimary || isMultiTouchActive || activeTouchPointers.size > 1) return;
       if (state.activeTool !== 'select' || !getSelectedPage()) return;
-      if (e.target.closest('#page-stage')) return;
+      // Check exact target (never closest('#page-stage') because stage re-renders detach e.target during bubbling!)
+      if (e.target !== viewport && e.target.id !== 'page-stage-wrapper') return;
       handleTouchBackgroundPanOrDeselect(e, viewport, () => isMultiTouchActive || activeTouchPointers.size > 1);
     });
   }
@@ -1201,13 +1203,16 @@ export function initCanvasInteractions() {
     }
   });
 
+  const isMacPlatform = /Mac|iPod|iPhone|iPad/.test(navigator.platform || '') || /Mac OS X/.test(navigator.userAgent || '');
+
   stage.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || (e.pointerType === 'touch' && activeTouchPointers.size > 1)) {
       // Secondary touch pointer landed -> immediately abort any active single-finger drawing/erasing gesture
       abortActiveStageGesture();
       return;
     }
-    if (e.button !== 0 || spacePanning || isMultiTouchActive) return;
+    // On macOS, Ctrl+Click opens context menu (Command+Click is multi-select)
+    if (e.button !== 0 || (isMacPlatform && e.ctrlKey && !e.metaKey) || spacePanning || isMultiTouchActive) return;
     if (e.pointerType === 'touch' && Date.now() - lastPinchEndAt < 260) return;
     const page = getSelectedPage();
     if (!page) return;
@@ -1249,10 +1254,10 @@ export function initCanvasInteractions() {
         height: h,
         text: 'ข้อความใหม่',
         fontFamily: 'Sarabun',
-        fontSize: 20,
+        fontSize: DEFAULT_FONT_SIZE,
         fontWeight: '400',
         fontStyle: 'normal',
-        color: '#111827',
+        color: state.toolColors?.text || '#111827',
         bgColor: 'transparent',
         align: 'left',
         vAlign: 'top',
@@ -1336,9 +1341,10 @@ export function initCanvasInteractions() {
       return;
     }
 
-    // 6. Select & Move Layer (supports Ctrl multi-select, Group move, touch double-tap & long-press!)
+    // 6. Select & Move Layer (supports Ctrl/Cmd multi-select, Group move, touch double-tap & long-press!)
     if (layerNode) {
       e.preventDefault();
+      e.stopPropagation();
       const layerId = layerNode.dataset.layerId;
       const layer = page.layers.find((l) => l.id === layerId);
       if (!layer) return;
@@ -1966,7 +1972,7 @@ function handleConnectorDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
     addLayer(page.id, {
       type: 'line',
       route,
-      curveStyle: route === 'curved' ? 'arch' : undefined,
+      curveStyle: route === 'curved' ? 'free' : undefined,
       curveOffset: route === 'curved' ? 0.25 : undefined,
       x1,
       y1,
@@ -1976,7 +1982,7 @@ function handleConnectorDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
       endBind,
       arrowStart: tool === 'doubleArrow' ? 'arrow' : 'none',
       arrowEnd: tool === 'line' ? 'none' : 'arrow',
-      stroke: '#1e293b',
+      stroke: state.toolColors?.line || '#1e293b',
       strokeWidth: 2.5,
       dash: 'solid',
     });
@@ -2156,13 +2162,20 @@ function handleShapeDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
       ? { fill: '#ffffff', stroke: '#94a3b8', strokeWidth: 1, opacity: 0.85, borderRadius: 0 }
       : {
           fill: '#eef2ff',
-          stroke: '#4f46e5',
+          stroke: state.toolColors?.shapeStroke || '#4f46e5',
           strokeWidth: 2,
           opacity: 1,
           borderRadius: tool === 'roundedRect' ? 14 : 0,
         };
 
-  const tag = tool === 'ellipse' ? 'ellipse' : tool === 'rect' || tool === 'roundedRect' || isHighlight || isWhiteout ? 'rect' : 'polygon';
+  const tag =
+    tool === 'ellipse'
+      ? 'ellipse'
+      : tool === 'database'
+        ? 'path'
+        : tool === 'rect' || tool === 'roundedRect' || isHighlight || isWhiteout
+          ? 'rect'
+          : 'polygon';
   const previewEl = document.createElementNS('http://www.w3.org/2000/svg', tag);
   previewEl.setAttribute('fill', defaultStyle.fill);
   previewEl.setAttribute('fill-opacity', isHighlight ? '0.45' : '0.3');
@@ -2179,6 +2192,18 @@ function handleShapeDrawGesture(startEvt, stageEl, previewSvg, page, tool) {
       previewEl.setAttribute('cy', String(y + h / 2));
       previewEl.setAttribute('rx', String(w / 2));
       previewEl.setAttribute('ry', String(h / 2));
+    } else if (tool === 'database') {
+      const rx = Math.max(2, w / 2);
+      const ry = Math.max(4, Math.min(h * 0.16, rx * 0.42));
+      const topY = y + ry;
+      const botY = Math.max(topY + 2, y + h - ry);
+      previewEl.setAttribute(
+        'd',
+        `M ${x.toFixed(1)} ${topY.toFixed(1)} A ${rx.toFixed(1)} ${ry.toFixed(1)} 0 1 1 ${(x + w).toFixed(1)} ${topY.toFixed(1)} ` +
+        `A ${rx.toFixed(1)} ${ry.toFixed(1)} 0 1 1 ${x.toFixed(1)} ${topY.toFixed(1)} ` +
+        `M ${x.toFixed(1)} ${topY.toFixed(1)} L ${x.toFixed(1)} ${botY.toFixed(1)} ` +
+        `A ${rx.toFixed(1)} ${ry.toFixed(1)} 0 0 0 ${(x + w).toFixed(1)} ${botY.toFixed(1)} L ${(x + w).toFixed(1)} ${topY.toFixed(1)}`
+      );
     } else if (tag === 'rect') {
       previewEl.setAttribute('x', String(x));
       previewEl.setAttribute('y', String(y));

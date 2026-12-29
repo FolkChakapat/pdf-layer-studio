@@ -70,7 +70,7 @@
             <span class="btn-label-text">เพิ่ม PDF</span>
           </label>
 
-          <button id="btn-add-blank" class="btn btn-ghost desktop-only" title="เพิ่มหน้าเปล่าขนาด A4">
+          <button id="btn-add-blank" class="btn btn-ghost desktop-only" title="เพิ่มหน้าเปล่า (เลือกขนาด A4, PowerPoint Slide ฯลฯ)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="4" y="2" width="16" height="20" rx="2"/>
               <line x1="12" y1="9" x2="12" y2="15"/>
@@ -268,24 +268,26 @@
 
           <div class="divider-v"></div>
 
-          <!-- Consolidated Shapes Dropdown Menu (popover lives at body root to avoid iOS Safari overflow-x clipping) -->
-          <div class="tool-dropdown" id="shapes-dropdown">
-            <button id="btn-shape-menu" class="tool-btn has-caret" type="button" title="รูปร่าง (R)" aria-haspopup="menu" aria-expanded="false">
+          <!-- Split Shapes Button: Left = Use Current Shape Immediately, Right Caret = Choose Shape -->
+          <div class="tool-dropdown tool-split" id="shapes-dropdown">
+            <button id="btn-shape-use" class="tool-btn tool-split-main" type="button" title="ใช้รูปร่างที่เลือกอยู่ทันที (R)">
               <span id="shape-menu-icon" class="tool-icon-slot">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="3" y="5" width="18" height="14" rx="1"/>
                 </svg>
               </span>
               <span id="shape-menu-label">รูปร่าง</span>
+            </button>
+            <button id="btn-shape-menu" class="tool-btn tool-split-caret" type="button" title="เลือกชนิดรูปร่าง" aria-label="เลือกชนิดรูปร่าง" aria-haspopup="menu" aria-expanded="false">
               <svg class="caret-svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </button>
           </div>
 
-          <!-- Lines & Smart Connectors Dropdown Menu (popover lives at body root to avoid iOS Safari overflow-x clipping) -->
-          <div class="tool-dropdown" id="lines-dropdown">
-            <button id="btn-line-menu" class="tool-btn has-caret" type="button" title="เส้นและลูกศรเชื่อมรูปร่าง (L / A)" aria-haspopup="menu" aria-expanded="false">
+          <!-- Split Lines & Arrows Button: Left = Use Current Arrow Immediately, Right Caret = Choose Type -->
+          <div class="tool-dropdown tool-split" id="lines-dropdown">
+            <button id="btn-line-use" class="tool-btn tool-split-main" type="button" title="ใช้เส้น/ลูกศรที่เลือกอยู่ทันที (L / A)">
               <span id="line-menu-icon" class="tool-icon-slot">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="5" y1="19" x2="19" y2="5"/>
@@ -293,6 +295,8 @@
                 </svg>
               </span>
               <span id="line-menu-label">ลูกศร</span>
+            </button>
+            <button id="btn-line-menu" class="tool-btn tool-split-caret" type="button" title="เลือกชนิดเส้นและลูกศร" aria-label="เลือกชนิดเส้นและลูกศร" aria-haspopup="menu" aria-expanded="false">
               <svg class="caret-svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
@@ -344,8 +348,15 @@
               <button type="button" id="btn-hl-mode-pen" class="seg-btn active" data-hl-mode="pen" title="ไฮไลต์แบบปากกาลากเส้นอิสระ">ปากกา</button>
               <button type="button" id="btn-hl-mode-shape" class="seg-btn" data-hl-mode="shape" title="ไฮไลต์แบบกรอบสี่เหลี่ยม">กรอบ</button>
             </div>
+            <div class="quick-color-presets" data-preset-target="highlight" aria-label="สีไฮไลต์แนะนำ">
+              <button type="button" class="quick-swatch" data-color="#fde047" style="background:#fde047" title="เหลือง"></button>
+              <button type="button" class="quick-swatch" data-color="#86efac" style="background:#86efac" title="เขียว"></button>
+              <button type="button" class="quick-swatch" data-color="#f9a8d4" style="background:#f9a8d4" title="ชมพู"></button>
+              <button type="button" class="quick-swatch" data-color="#7dd3fc" style="background:#7dd3fc" title="ฟ้า"></button>
+              <button type="button" class="quick-swatch" data-color="#fdba74" style="background:#fdba74" title="ส้ม"></button>
+              <button type="button" class="quick-swatch" data-color="#d8b4fe" style="background:#d8b4fe" title="ม่วง"></button>
+            </div>
             <label class="inline-opt" title="สีไฮไลต์">
-              <span>สี</span>
               <input type="color" id="quick-hl-color" value="#fde047" />
               <button type="button" id="btn-quick-hl-eyedropper" class="btn-eyedropper" title="ดูดสีจากหน้าเอกสาร">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -375,8 +386,15 @@
 
           <!-- Quick draw controls shown when draw tool is active -->
           <div id="draw-quick-options" class="draw-quick-options hidden">
+            <div class="quick-color-presets" data-preset-target="draw" aria-label="สีปากกาแนะนำ">
+              <button type="button" class="quick-swatch" data-color="#1e293b" style="background:#1e293b" title="ดำ/กรมท่า"></button>
+              <button type="button" class="quick-swatch" data-color="#2563eb" style="background:#2563eb" title="น้ำเงิน"></button>
+              <button type="button" class="quick-swatch" data-color="#dc2626" style="background:#dc2626" title="แดง"></button>
+              <button type="button" class="quick-swatch" data-color="#16a34a" style="background:#16a34a" title="เขียว"></button>
+              <button type="button" class="quick-swatch" data-color="#7c3aed" style="background:#7c3aed" title="ม่วง"></button>
+              <button type="button" class="quick-swatch" data-color="#ea580c" style="background:#ea580c" title="ส้ม"></button>
+            </div>
             <label class="inline-opt" title="สีเส้นวาด">
-              <span>สี</span>
               <input type="color" id="quick-draw-color" value="#1e293b" />
               <button type="button" id="btn-quick-draw-eyedropper" class="btn-eyedropper" title="ดูดสีจากหน้าเอกสาร">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -388,6 +406,23 @@
               <span>หัวปากกา</span>
               <input type="range" id="quick-draw-width" min="1" max="32" value="3" />
               <span id="quick-draw-width-val" class="mono-sm">3px</span>
+            </label>
+          </div>
+
+          <!-- Quick color presets for Text, Shapes & Lines/Arrows -->
+          <div id="general-color-quick-options" class="draw-quick-options hidden">
+            <span id="general-color-label" class="mono-sm">สี:</span>
+            <div class="quick-color-presets" data-preset-target="general" aria-label="ชุดสีแนะนำ">
+              <button type="button" class="quick-swatch" data-color="#111827" style="background:#111827" title="ดำ"></button>
+              <button type="button" class="quick-swatch" data-color="#4f46e5" style="background:#4f46e5" title="น้ำเงินคราม"></button>
+              <button type="button" class="quick-swatch" data-color="#0ea5e9" style="background:#0ea5e9" title="ฟ้า"></button>
+              <button type="button" class="quick-swatch" data-color="#059669" style="background:#059669" title="เขียว"></button>
+              <button type="button" class="quick-swatch" data-color="#dc2626" style="background:#dc2626" title="แดง"></button>
+              <button type="button" class="quick-swatch" data-color="#f59e0b" style="background:#f59e0b" title="เหลืองส้ม"></button>
+              <button type="button" class="quick-swatch" data-color="#7c3aed" style="background:#7c3aed" title="ม่วง"></button>
+            </div>
+            <label class="inline-opt" title="เลือกสีเพิ่มเติม">
+              <input type="color" id="quick-general-color" value="#4f46e5" />
             </label>
           </div>
         </div>
@@ -766,6 +801,10 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>
         <span>คำพูด</span>
       </button>
+      <button type="button" class="shape-option" data-tool="database" title="ฐานข้อมูล (Database Cylinder)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v13c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-13"/><path d="M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3" opacity="0.45"/></svg>
+        <span>ฐานข้อมูล</span>
+      </button>
     </div>
   </div>
 
@@ -792,6 +831,41 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19 C 4 8, 14 6, 20 6"/><polyline points="16 2 20 6 16 10"/></svg>
         <span>ลูกศรโค้ง (Curved)</span>
       </button>
+    </div>
+  </div>
+
+  <!-- Page Size Preset Modal (Blank Page / PowerPoint Slide / Custom Size) -->
+  <div id="page-size-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="page-size-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="page-size-modal-title">เลือกขนาดหน้ากระดาษ (Page Size)</h3>
+        <button type="button" id="btn-close-page-size-modal" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="page-size-presets-grid" class="page-size-presets-grid"></div>
+
+        <div class="prop-grid-2" style="margin-top:4px">
+          <div class="form-field">
+            <label for="custom-page-width">ความกว้าง (pt)</label>
+            <input type="number" id="custom-page-width" class="prop-input" min="120" max="4000" step="1" value="595" />
+          </div>
+          <div class="form-field">
+            <label for="custom-page-height">ความสูง (pt)</label>
+            <input type="number" id="custom-page-height" class="prop-input" min="120" max="4000" step="1" value="842" />
+          </div>
+        </div>
+        <div class="prop-row" style="justify-content:space-between">
+          <small class="export-range-hint">หมายเหตุ: PowerPoint 16:9 = 960×540 pt • A4 = 595×842 pt</small>
+          <button type="button" id="btn-swap-page-dims" class="btn btn-ghost btn-sm-toggle" title="สลับแนวตั้ง/แนวนอน">⇄ สลับแนว</button>
+        </div>
+      </div>
+      <div class="modal-footer export-modal-footer">
+        <button type="button" id="btn-resize-current-page" class="btn btn-secondary hidden" title="ปรับขนาดหน้ากระดาษปัจจุบันแทนการเพิ่มหน้าใหม่">ปรับขนาดหน้านี้</button>
+        <div class="export-footer-right">
+          <button type="button" id="btn-cancel-page-size" class="btn btn-ghost">ยกเลิก</button>
+          <button type="button" id="btn-confirm-add-page" class="btn btn-primary">+ เพิ่มหน้าใหม่</button>
+        </div>
+      </div>
     </div>
   </div>
 

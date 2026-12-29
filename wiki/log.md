@@ -1,5 +1,28 @@
 # Project Log
 
+## 2026-12-29 — Major Studio Upgrade (11-Item Productivity, Mobile & macOS Batch)
+
+- **Blank Page Size Presets & PowerPoint Slide Mode (`js/state.js`, `js/app.js`, `js/renderer.js`, `index.html`, `css/styles.css`):**
+  - Added `#page-size-modal` with 8 presets (`PAGE_SIZE_PRESETS`), including **PowerPoint 16:9** (`960×540 pt`) and **PowerPoint 4:3** (`720×540 pt`), A4 Portrait/Landscape, A3, A5, US Letter, and Square 1:1, plus custom `W × H` inputs, a Swap Orientation button, and a **Resize Current Blank Page** action (`resizeBlankPage()`). Blank page cards, Base layer rows, and the statusbar now display `page.pageLabel`.
+- **Split Shape & Line Tool Buttons + Free Curve Default (`index.html`, `css/styles.css`, `js/app.js`, `js/renderer.js`, `js/shapes.js`, `js/interactions.js`):**
+  - Split `#shapes-dropdown` into `#btn-shape-use` (1-tap immediate activation) + `#btn-shape-menu` (caret popover) and `#lines-dropdown` into `#btn-line-use` + `#btn-line-menu`.
+  - Changed curved arrow default `curveStyle` from `'arch'` to `'free'` (`โค้งอิสระ` with dual Bezier handles) and changed `DEFAULT_TOOL_KEEP_MAP.shape` to `true` (Shapes now stay active by default).
+- **Database Cylinder Shape (`js/state.js`, `js/shapes.js`, `js/interactions.js`, `index.html`):**
+  - Added `'database'` (`ฐานข้อมูล`) to `SHAPE_TYPES`, `SHAPE_META`, `#shapes-popover`, live SVG drag preview, stage SVG renderer, and Canvas 2D high-DPI PDF export.
+- **Quick Color Presets Near Tools & Unified `16pt` Default Font Size (`index.html`, `css/styles.css`, `js/state.js`, `js/app.js`, `js/renderer.js`, `js/interactions.js`, `js/pdfEngine.js`):**
+  - Added `.quick-color-presets` swatch strips directly inside `#tool-options-bar` for Highlight, Pen/Draw, and a new `#general-color-quick-options` strip for Text, Shapes, and Lines (`state.toolColors`), while preserving all color controls in Properties.
+  - Unified default font size across Text layers and Shape labels to `DEFAULT_FONT_SIZE = 16` (`16pt`).
+- **Multi-Select Batch Property Editing (`js/state.js`, `js/renderer.js`):**
+  - Added `updateLayersBatch(pageId, layerIds, patchOrFn, recordHistory)` and upgraded Properties `bindProp()` so editing Opacity, Rotation, Width/Height, Fill/Stroke/Stroke Width, Typography (cross-mapped between Text layers and Shape labels), and Line styles updates all unlocked selected layers simultaneously in a single Undo step.
+- **Visible Off-Board Pasteboard (`css/styles.css`):**
+  - Changed `.layers-container` from `overflow: hidden` to `overflow: visible` (with expanded `.page-stage-wrapper` padding) so elements positioned partially or fully outside page boundaries remain visible on the dark pasteboard while PDF export still clips cleanly to page bounds.
+- **Mobile Bug Fixes (`js/interactions.js`, `js/renderer.js`, `css/styles.css`):**
+  - **Single-tap selection fix:** Guarded `viewport` touch background pan/deselect to exact empty-background targets (`e.target === viewport || e.target.id === 'page-stage-wrapper'`) and called `e.stopPropagation()` on stage layer `pointerdown`, preventing synchronous DOM rebuilds inside `renderStage()` from detaching `e.target` and falsely triggering deselect on single taps.
+  - **Properties range slider drag fix:** Added `ensurePropSliderDragGuard()` (`isDraggingPropSlider` tracked via `pointerdown`/`touchstart` on range inputs in `#properties-panel`) plus `touch-action: pan-x` on `.prop-range-row input[type="range"]`, preventing `renderPropertiesPanel()` from rebuilding sliders mid-drag on iOS/mobile (where range inputs do not receive focus on touch).
+- **macOS Keyboard & Trackpad Support (`js/app.js`, `js/interactions.js`, `js/renderer.js`):**
+  - Added `⌘+Click` multi-select (guarding Mac `Ctrl+Click` so native right-click context menus remain unobstructed), `⌘A` select-all unlocked layers, `⌘+`/`⌘-`/`⌘0` zoom shortcuts, smooth proportional MacBook Trackpad pinch-to-zoom (`wheel` with `ctrlKey`), and automatic `⌘` shortcut labels on macOS (`initMacShortcutLabels()`).
+- Bumped Service Worker cache to `pdf-layer-studio-v8` (`sw.js`) and verified all 11 items live across Desktop (`1440×900`) and Mobile (`428×926`) with 0 console errors.
+
 ## 2026-12-29 — Dual Curve Styles: Smooth Arch (`โค้งมน`) & Free Bezier (`โค้งอิสระ`)
 
 - Added `curveStyle: 'arch' | 'free'` setting to curved connectors (`js/shapes.js`, `js/renderer.js`, `js/interactions.js`):

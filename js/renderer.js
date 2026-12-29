@@ -10,6 +10,7 @@ import {
   state,
   SHAPE_TYPES,
   LINE_TYPES,
+  DEFAULT_FONT_SIZE,
   TOOL_KEEP_LABELS,
   getToolKeepGroup,
   isToolKeepActive,
@@ -29,6 +30,7 @@ import {
   reorderPage,
   reorderPagesBlock,
   updateLayer,
+  updateLayersBatch,
   deleteLayer,
   reorderLayerIndex,
   reorderGroupBlock,
@@ -62,6 +64,29 @@ let lastBaseContentKey = '';
 let baseRenderSeq = 0;
 let baseZoomRenderTimer = null;
 let lastPropsSignature = '';
+let isDraggingPropSlider = false;
+let propSliderGuardBound = false;
+
+function ensurePropSliderDragGuard() {
+  if (propSliderGuardBound) return;
+  const panel = document.getElementById('properties-panel');
+  if (!panel) return;
+  propSliderGuardBound = true;
+  const onStart = (e) => {
+    if (e.target && e.target.matches && e.target.matches('input[type="range"]')) {
+      isDraggingPropSlider = true;
+    }
+  };
+  const onEnd = () => {
+    isDraggingPropSlider = false;
+  };
+  panel.addEventListener('pointerdown', onStart, true);
+  panel.addEventListener('touchstart', onStart, { capture: true, passive: true });
+  window.addEventListener('pointerup', onEnd, true);
+  window.addEventListener('pointercancel', onEnd, true);
+  window.addEventListener('touchend', onEnd, true);
+  window.addEventListener('touchcancel', onEnd, true);
+}
 
 const FONT_OPTIONS = [
   { value: 'Sarabun', label: 'Sarabun (ไทย/EN)' },
@@ -188,12 +213,14 @@ export function renderChrome() {
     btn.classList.toggle('active', btn.dataset.tool === state.activeTool);
   });
 
-  // Shapes dropdown active state & label
-  const btnShapeMenu = document.getElementById('btn-shape-menu');
+  // Shapes split button active state & label (left = use immediately, right caret = pick shape)
+  const shapesDropdown = document.getElementById('shapes-dropdown');
+  const btnShapeUse = document.getElementById('btn-shape-use');
   const shapeLabel = document.getElementById('shape-menu-label');
   const shapeIconSlot = document.getElementById('shape-menu-icon');
   const isShapeActive = SHAPE_TYPES.includes(state.activeTool);
-  if (btnShapeMenu) btnShapeMenu.classList.toggle('active', isShapeActive);
+  if (shapesDropdown) shapesDropdown.classList.toggle('active', isShapeActive);
+  if (btnShapeUse) btnShapeUse.title = `ใช้รูปร่าง "${SHAPE_META[state.activeShapeTool]?.label || 'สี่เหลี่ยม'}" ทันที (R)`;
   document.querySelectorAll('.shape-option[data-tool]').forEach((opt) => {
     const active = opt.dataset.tool === state.activeShapeTool;
     opt.classList.toggle('active', active);
@@ -203,15 +230,17 @@ export function renderChrome() {
     }
   });
   if (shapeLabel) {
-    shapeLabel.textContent = isShapeActive ? (SHAPE_META[state.activeTool]?.label || 'รูปร่าง') : 'รูปร่าง';
+    shapeLabel.textContent = SHAPE_META[state.activeShapeTool]?.label || 'รูปร่าง';
   }
 
-  // Lines dropdown active state & label
-  const btnLineMenu = document.getElementById('btn-line-menu');
+  // Lines split button active state & label (left = use immediately, right caret = pick line/arrow)
+  const linesDropdown = document.getElementById('lines-dropdown');
+  const btnLineUse = document.getElementById('btn-line-use');
   const lineLabel = document.getElementById('line-menu-label');
   const lineIconSlot = document.getElementById('line-menu-icon');
   const isLineActive = LINE_TYPES.includes(state.activeTool);
-  if (btnLineMenu) btnLineMenu.classList.toggle('active', isLineActive);
+  if (linesDropdown) linesDropdown.classList.toggle('active', isLineActive);
+  if (btnLineUse) btnLineUse.title = `ใช้ "${LINE_META[state.activeLineTool]?.label || 'ลูกศร'}" ทันที (L / A)`;
   document.querySelectorAll('.line-option[data-tool]').forEach((opt) => {
     const active = opt.dataset.tool === state.activeLineTool;
     opt.classList.toggle('active', active);
@@ -224,11 +253,21 @@ export function renderChrome() {
     lineLabel.textContent = LINE_META[state.activeLineTool]?.label || 'ลูกศร';
   }
 
+  const isGeneralColorTool =
+    state.activeTool === 'text' || SHAPE_TYPES.includes(state.activeTool) || LINE_TYPES.includes(state.activeTool);
+
   const toolOptionsBar = document.getElementById('tool-options-bar');
   if (toolOptionsBar) {
-    const hasToolOptions = ['highlight', 'eraser', 'draw'].includes(state.activeTool);
+    const hasToolOptions = ['highlight', 'eraser', 'draw'].includes(state.activeTool) || isGeneralColorTool;
     toolOptionsBar.classList.toggle('hidden', !hasToolOptions);
   }
+
+  const syncQuickSwatches = (targetKey, activeHex) => {
+    const norm = String(activeHex || '').toLowerCase();
+    document.querySelectorAll(`.quick-color-presets[data-preset-target="${targetKey}"] .quick-swatch`).forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.color || '').toLowerCase() === norm);
+    });
+  };
 
   const hlQuick = document.getElementById('highlight-quick-options');
   if (hlQuick) {
@@ -248,11 +287,40 @@ export function renderChrome() {
       hlWidth.value = String(state.highlightSettings.strokeWidth);
     }
     if (hlWidthVal) hlWidthVal.textContent = `${state.highlightSettings.strokeWidth}px`;
+    if (isHl) syncQuickSwatches('highlight', state.highlightSettings.color);
   }
 
   const drawQuick = document.getElementById('draw-quick-options');
   if (drawQuick) {
-    drawQuick.classList.toggle('hidden', state.activeTool !== 'draw');
+    const isDraw = state.activeTool === 'draw';
+    drawQuick.classList.toggle('hidden', !isDraw);
+    const drawColorInp = document.getElementById('quick-draw-color');
+    if (drawColorInp && drawColorInp.value !== state.drawSettings.color) {
+      drawColorInp.value = state.drawSettings.color;
+    }
+    if (isDraw) syncQuickSwatches('draw', state.drawSettings.color);
+  }
+
+  const genColorQuick = document.getElementById('general-color-quick-options');
+  if (genColorQuick) {
+    genColorQuick.classList.toggle('hidden', !isGeneralColorTool);
+    if (isGeneralColorTool) {
+      const lbl = document.getElementById('general-color-label');
+      const inp = document.getElementById('quick-general-color');
+      let curHex = state.toolColors?.shapeStroke || '#4f46e5';
+      if (state.activeTool === 'text') {
+        if (lbl) lbl.textContent = 'สีข้อความ:';
+        curHex = state.toolColors?.text || '#111827';
+      } else if (LINE_TYPES.includes(state.activeTool)) {
+        if (lbl) lbl.textContent = 'สีเส้น:';
+        curHex = state.toolColors?.line || '#1e293b';
+      } else {
+        if (lbl) lbl.textContent = 'สีขอบรูปร่าง:';
+        curHex = state.toolColors?.shapeStroke || '#4f46e5';
+      }
+      if (inp && inp.value !== curHex) inp.value = curHex;
+      syncQuickSwatches('general', curHex);
+    }
   }
 
   const eraserQuick = document.getElementById('eraser-quick-options');
@@ -322,7 +390,7 @@ export function renderChrome() {
       const { width, height } = getEffectivePageSize(page);
       const srcName = page.sourceId && state.sources[page.sourceId]
         ? state.sources[page.sourceId].name
-        : 'หน้าเปล่า A4';
+        : (page.pageLabel || 'หน้าเปล่า A4');
       const multiSuffix = state.selectedPageIds.length > 1 ? ` (เลือก ${state.selectedPageIds.length} หน้า)` : '';
       statusPage.textContent = `หน้า ${pageIdx + 1}/${state.pages.length}${multiSuffix} • ${srcName} (${Math.round(width)}×${Math.round(height)} pt) • ${page.layers.length} layers`;
     }
@@ -487,7 +555,7 @@ export function renderLeftSidebar() {
 
     const src = page.sourceId ? state.sources[page.sourceId] : null;
     const srcColor = src ? src.color : '#64748b';
-    const srcLabel = src ? src.name : 'หน้าเปล่า';
+    const srcLabel = src ? src.name : (page.pageLabel || 'หน้าเปล่า A4');
 
     const thumbWrap = document.createElement('div');
     thumbWrap.className = 'page-thumb-wrap';
@@ -698,7 +766,7 @@ export function updateConnectorNodeSvg(node, layer, zoom) {
     strokeWidth: sw,
     arrowStart: layer.arrowStart,
     arrowEnd: layer.arrowEnd,
-    curveStyle: layer.curveStyle || 'arch',
+    curveStyle: layer.curveStyle || 'free',
     curveOffset: layer.curveOffset,
     cp1Offset: layer.cp1Offset,
     cp2Offset: layer.cp2Offset,
@@ -858,7 +926,7 @@ function buildLayerContentEl(layer, zoom) {
     inner.className = 'layer-text-inner';
     inner.textContent = layer.text || '';
     inner.style.fontFamily = `"${layer.fontFamily || 'Sarabun'}", "Sarabun", "Noto Sans Thai", sans-serif`;
-    inner.style.fontSize = `${(layer.fontSize || 18) * zoom}px`;
+    inner.style.fontSize = `${(layer.fontSize || DEFAULT_FONT_SIZE) * zoom}px`;
     inner.style.fontWeight = layer.fontWeight || '400';
     inner.style.fontStyle = layer.fontStyle || 'normal';
     inner.style.color = layer.color || '#111827';
@@ -899,7 +967,7 @@ function buildLayerContentEl(layer, zoom) {
       inner.className = 'shape-label-inner';
       inner.textContent = layer.label || '';
       inner.style.fontFamily = `"${layer.labelFontFamily || 'Sarabun'}", "Sarabun", "Noto Sans Thai", sans-serif`;
-      inner.style.fontSize = `${(layer.labelFontSize || 15) * zoom}px`;
+      inner.style.fontSize = `${(layer.labelFontSize || DEFAULT_FONT_SIZE) * zoom}px`;
       inner.style.fontWeight = layer.labelFontWeight || '600';
       inner.style.color = layer.labelColor || '#1e293b';
       inner.style.textAlign = layer.labelAlign || 'center';
@@ -953,7 +1021,7 @@ function buildSelectionHandles(layer, zoom) {
     wrap.append(hStart, hEnd);
 
     if (layer.route === 'curved') {
-      const cStyle = layer.curveStyle || 'arch';
+      const cStyle = layer.curveStyle || 'free';
       const geom = computeConnectorGeometry(layer.x1 - layer.x, layer.y1 - layer.y, layer.x2 - layer.x, layer.y2 - layer.y, {
         route: 'curved',
         startBind: layer.startBind,
@@ -1479,7 +1547,7 @@ export function renderLayersPanel() {
   baseRow.className = `layer-row base-layer${page.baseVisible === false ? ' is-hidden' : ''}`;
   const srcName = page.sourceId && state.sources[page.sourceId]
     ? state.sources[page.sourceId].name
-    : 'พื้นหลังหน้าเปล่า A4';
+    : (page.pageLabel || 'พื้นหลังหน้าเปล่า A4');
   baseRow.innerHTML = `
     <span class="layer-type-icon">📄</span>
     <div class="layer-name-wrap"><span class="layer-name"></span></div>
@@ -1544,6 +1612,7 @@ export function syncGeometryInputsLive(layer) {
 }
 
 export function renderPropertiesPanel(forceRebuild = false) {
+  ensurePropSliderDragGuard();
   const titleEl = document.getElementById('props-panel-title');
   const panel = document.getElementById('properties-panel');
   const page = getSelectedPage();
@@ -1551,10 +1620,10 @@ export function renderPropertiesPanel(forceRebuild = false) {
   const selLayers = getSelectedLayers();
 
   const sig = layer
-    ? `${page?.id}:${layer.id}:${layer.type}:${layer.route || ''}:${layer.curveStyle || 'arch'}:${selLayers.length}`
+    ? `${page?.id}:${layer.id}:${layer.type}:${layer.route || ''}:${layer.curveStyle || 'free'}:${selLayers.length}`
     : `none:${page?.id || ''}`;
 
-  if (!forceRebuild && sig === lastPropsSignature && panel.contains(document.activeElement)) {
+  if (!forceRebuild && sig === lastPropsSignature && (isDraggingPropSlider || panel.contains(document.activeElement))) {
     if (layer) syncGeometryInputsLive(layer);
     return;
   }
@@ -1562,10 +1631,11 @@ export function renderPropertiesPanel(forceRebuild = false) {
 
   if (!page || !layer) {
     titleEl.textContent = 'คุณสมบัติ (Properties)';
+    const modKeyLabel = /Mac|iPod|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl';
     panel.innerHTML = `
       <div class="empty-sidebar-hint">
         <p>${page ? 'เลือก Layer เพื่อปรับแต่ง' : 'ยังไม่ได้เลือกหน้าเอกสาร'}</p>
-        <small>คลิกที่ข้อความ รูปภาพ รูปร่าง หรือลูกศรบนหน้าเอกสาร • กด Ctrl+คลิก เพื่อเลือกหลาย Layer และรวมกลุ่ม (Ctrl+G)</small>
+        <small>คลิกที่ข้อความ รูปภาพ รูปร่าง หรือลูกศรบนหน้าเอกสาร • กด ${modKeyLabel}+คลิก เพื่อเลือกหลาย Layer และรวมกลุ่ม (${modKeyLabel}+G)</small>
       </div>
     `;
     return;
@@ -1579,12 +1649,117 @@ export function renderPropertiesPanel(forceRebuild = false) {
     line: 'คุณสมบัติเส้น / ลูกศร',
   };
   titleEl.textContent =
-    typeTitles[layer.type] || `คุณสมบัติ${SHAPE_META[layer.type]?.label || 'รูปร่าง'}`;
+    selLayers.length >= 2
+      ? `แก้ไขพร้อมกัน (${selLayers.length} Layers)`
+      : (typeTitles[layer.type] || `คุณสมบัติ${SHAPE_META[layer.type]?.label || 'รูปร่าง'}`);
 
   panel.innerHTML = '';
 
   let historyRecordedForCurrentDrag = false;
+  const SINGLE_ONLY_KEYS = new Set(['x', 'y', 'x1', 'y1', 'x2', 'y2', 'text', 'label', 'src', 'name']);
+
+  const buildCompatiblePatchForTarget = (target, key, value) => {
+    if (target.id === layer.id) {
+      if (target.type === 'draw' && (key === 'stroke' || key === 'strokeWidth')) {
+        const strokes = getDrawLayerStrokes(target).map((s) => ({ ...s, [key]: value }));
+        return { [key]: value, strokes };
+      }
+      return { [key]: value };
+    }
+    if (key === 'opacity') return { opacity: value };
+    if (key === 'rotation' || key === 'width' || key === 'height') {
+      return target.type !== 'line' ? { [key]: value } : null;
+    }
+    if (key === 'fill' || key === 'borderRadius') {
+      if (SHAPE_TYPES.includes(target.type) || target.type === 'highlight') return { [key]: value };
+      if (key === 'borderRadius' && target.type === 'image') return { borderRadius: value };
+      return null;
+    }
+    if (key === 'stroke' || key === 'strokeWidth') {
+      if (SHAPE_TYPES.includes(target.type) || target.type === 'highlight' || target.type === 'line') {
+        return { [key]: value };
+      }
+      if (target.type === 'draw') {
+        const strokes = getDrawLayerStrokes(target).map((s) => ({ ...s, [key]: value }));
+        return { [key]: value, strokes };
+      }
+      if (key === 'stroke' && target.type === 'text') {
+        return { color: value };
+      }
+      return null;
+    }
+    // Cross-compatible text & shape-label typography batch editing
+    const textToLabelMap = {
+      fontFamily: 'labelFontFamily',
+      fontSize: 'labelFontSize',
+      fontWeight: 'labelFontWeight',
+      color: 'labelColor',
+      align: 'labelAlign',
+      vAlign: 'labelVAlign',
+    };
+    const labelToTextMap = {
+      labelFontFamily: 'fontFamily',
+      labelFontSize: 'fontSize',
+      labelFontWeight: 'fontWeight',
+      labelColor: 'color',
+      labelAlign: 'align',
+      labelVAlign: 'vAlign',
+    };
+    if (Object.prototype.hasOwnProperty.call(textToLabelMap, key)) {
+      if (target.type === 'text') return { [key]: value };
+      if (SHAPE_TYPES.includes(target.type)) return { [textToLabelMap[key]]: value };
+      if (key === 'color' && (target.type === 'line' || target.type === 'draw')) {
+        if (target.type === 'draw') {
+          const strokes = getDrawLayerStrokes(target).map((s) => ({ ...s, stroke: value }));
+          return { stroke: value, strokes };
+        }
+        return { stroke: value };
+      }
+      return null;
+    }
+    if (Object.prototype.hasOwnProperty.call(labelToTextMap, key)) {
+      if (SHAPE_TYPES.includes(target.type)) return { [key]: value };
+      if (target.type === 'text') return { [labelToTextMap[key]]: value };
+      return null;
+    }
+    if (['fontStyle', 'bgColor', 'lineHeight', 'padding'].includes(key)) {
+      return target.type === 'text' ? { [key]: value } : null;
+    }
+    if (['route', 'curveStyle', 'curveOffset', 'arrowStart', 'arrowEnd', 'dash'].includes(key)) {
+      return target.type === 'line' ? { [key]: value } : null;
+    }
+    return target.type === layer.type ? { [key]: value } : null;
+  };
+
   const bindProp = (key, value, commit = true) => {
+    const unlockedSel = selLayers.filter((l) => !l.locked);
+    const shouldBatch = unlockedSel.length > 1 && !SINGLE_ONLY_KEYS.has(key);
+    const shouldRecord = commit ? !historyRecordedForCurrentDrag : !historyRecordedForCurrentDrag;
+
+    if (shouldBatch) {
+      if (commit) {
+        updateLayersBatch(
+          page.id,
+          unlockedSel.map((l) => l.id),
+          (t) => buildCompatiblePatchForTarget(t, key, value),
+          shouldRecord
+        );
+        historyRecordedForCurrentDrag = false;
+      } else {
+        if (!historyRecordedForCurrentDrag) {
+          pushHistory();
+          historyRecordedForCurrentDrag = true;
+        }
+        updateLayersBatch(
+          page.id,
+          unlockedSel.map((l) => l.id),
+          (t) => buildCompatiblePatchForTarget(t, key, value),
+          false
+        );
+      }
+      return;
+    }
+
     if (commit) {
       updateLayer(page.id, layer.id, { [key]: value }, !historyRecordedForCurrentDrag);
       historyRecordedForCurrentDrag = false;
@@ -1655,9 +1830,10 @@ export function renderPropertiesPanel(forceRebuild = false) {
         </button>
       </div>
       <div class="prop-row">
-        <button type="button" class="btn btn-secondary" id="prop-btn-group" style="flex:1">รวมกลุ่ม (Ctrl+G)</button>
+        <button type="button" class="btn btn-secondary" id="prop-btn-group" style="flex:1">รวมกลุ่ม (${/Mac|iPod|iPhone|iPad/.test(navigator.platform || '') ? '⌘G' : 'Ctrl+G'})</button>
         <button type="button" class="btn btn-ghost" id="prop-btn-ungroup" style="flex:1">แยกกลุ่ม</button>
       </div>
+      <small style="color:var(--text-muted);font-size:11px">ปรับสี ฟอนต์ ขนาด ความโปร่งใส ด้านล่างเพื่อแก้ไขพร้อมกันทุกชิ้นที่เลือก</small>
     `;
     multiInfo.querySelectorAll('[data-align-multi]').forEach((b) => {
       b.addEventListener('click', () => alignSelectedLayers(page.id, b.dataset.alignMulti));
@@ -1682,7 +1858,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
     const endBoundTxt = layer.endBind ? `เชื่อมอยู่ (${layer.endBind.anchor})` : 'อิสระ';
 
     const curRoute = layer.route || 'straight';
-    const curCurveStyle = layer.curveStyle || 'arch';
+    const curCurveStyle = layer.curveStyle || 'free';
     const curCurvePct = Math.round((typeof layer.curveOffset === 'number' ? layer.curveOffset : 0.25) * 100);
 
     lineGroup.innerHTML = `
@@ -1700,8 +1876,8 @@ export function renderPropertiesPanel(forceRebuild = false) {
           ? `<div class="prop-field">
               <label>ลักษณะความโค้ง</label>
               <div class="seg-group">
-                <button type="button" class="seg-btn${curCurveStyle === 'arch' ? ' active' : ''}" data-curve-style="arch" title="โค้งมนสมมาตร (ปรับทิศทางและระดับความโค้ง)">โค้งมน</button>
                 <button type="button" class="seg-btn${curCurveStyle === 'free' ? ' active' : ''}" data-curve-style="free" title="โค้งอิสระ (โค้งตัว S / ลากจุดควบคุม 2 จุดได้อย่างอิสระ)">โค้งอิสระ</button>
+                <button type="button" class="seg-btn${curCurveStyle === 'arch' ? ' active' : ''}" data-curve-style="arch" title="โค้งมนสมมาตร (ปรับทิศทางและระดับความโค้ง)">โค้งมน</button>
               </div>
             </div>
             ${
@@ -2014,7 +2190,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
       <div class="prop-grid-2">
         <div class="prop-field">
           <label>ขนาดฟอนต์ (pt)</label>
-          <input class="prop-input" type="number" min="6" max="200" data-prop="fontSize" value="${layer.fontSize || 18}" />
+          <input class="prop-input" type="number" min="6" max="200" data-prop="fontSize" value="${layer.fontSize || DEFAULT_FONT_SIZE}" />
         </div>
         <div class="prop-field">
           <label>ระยะบรรทัด</label>
@@ -2370,7 +2546,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
         <div class="prop-grid-2">
           <div class="prop-field">
             <label>ขนาด (pt)</label>
-            <input class="prop-input" type="number" min="8" max="72" data-prop="labelFontSize" value="${layer.labelFontSize || 15}" />
+            <input class="prop-input" type="number" min="8" max="72" data-prop="labelFontSize" value="${layer.labelFontSize || DEFAULT_FONT_SIZE}" />
           </div>
           <div class="prop-field">
             <label>สีข้อความ</label>
@@ -2387,7 +2563,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
       lTa.addEventListener('change', () => { historyRecordedForCurrentDrag = false; });
 
       labelGroup.querySelector('[data-prop="labelFontSize"]').addEventListener('input', (e) => {
-        bindProp('labelFontSize', Math.max(8, parseFloat(e.target.value) || 15), false);
+        bindProp('labelFontSize', Math.max(8, parseFloat(e.target.value) || DEFAULT_FONT_SIZE), false);
       });
       const lcInp = labelGroup.querySelector('[data-prop="labelColor"]');
       lcInp.addEventListener('input', () => bindProp('labelColor', lcInp.value, false));
@@ -2428,6 +2604,11 @@ export function renderPropertiesPanel(forceRebuild = false) {
       </div>
     `;
     const applyAllStrokesPatch = (key, val, recordNow = false) => {
+      const unlockedSel = selLayers.filter((l) => !l.locked);
+      if (unlockedSel.length > 1) {
+        bindProp(key, val, recordNow);
+        return;
+      }
       const strokes = getDrawLayerStrokes(layer);
       const updatedStrokes = strokes.map((s) => ({ ...s, [key]: val }));
       const rec = recordNow || !historyRecordedForCurrentDrag;
@@ -2546,7 +2727,7 @@ export function renderPageGridModal() {
     const isMulti = selectedPageSet.has(page.id);
     const src = page.sourceId ? state.sources[page.sourceId] : null;
     const srcColor = src ? src.color : '#64748b';
-    const srcLabel = src ? src.name : 'หน้าเปล่า';
+    const srcLabel = src ? src.name : (page.pageLabel || 'หน้าเปล่า A4');
 
     const card = document.createElement('div');
     card.className = `grid-page-card${isPrimary ? ' selected' : ''}${isMulti ? ' multi-selected' : ''}`;

@@ -13,6 +13,7 @@ export const SHAPE_META = {
   star: { label: 'ดาว', badge: '★' },
   blockArrow: { label: 'ลูกศรทึบ', badge: '⇨' },
   callout: { label: 'คำพูด', badge: '💬' },
+  database: { label: 'ฐานข้อมูล', badge: '⛁' },
 };
 
 export const LINE_META = {
@@ -153,6 +154,43 @@ export function buildShapeSvgElement(layer) {
     return svg;
   }
 
+  if (layer.type === 'database') {
+    const rx = Math.max(2, w / 2 - pad);
+    const ry = Math.max(4, Math.min((h - sw) * 0.16, rx * 0.42));
+    const cx = w / 2;
+    const topY = pad + ry;
+    const botY = Math.max(topY + 2, h - pad - ry);
+    const leftX = pad;
+    const rightX = w - pad;
+
+    // Cylinder body + bottom arc
+    const body = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    body.setAttribute(
+      'd',
+      `M ${leftX.toFixed(2)} ${topY.toFixed(2)} ` +
+      `A ${rx.toFixed(2)} ${ry.toFixed(2)} 0 0 1 ${rightX.toFixed(2)} ${topY.toFixed(2)} ` +
+      `L ${rightX.toFixed(2)} ${botY.toFixed(2)} ` +
+      `A ${rx.toFixed(2)} ${ry.toFixed(2)} 0 0 1 ${leftX.toFixed(2)} ${botY.toFixed(2)} Z`
+    );
+    body.setAttribute('fill', fill);
+    body.setAttribute('stroke', stroke);
+    body.setAttribute('stroke-width', String(sw));
+    body.setAttribute('stroke-linejoin', 'round');
+
+    // Top ellipse rim (drawn on top for crisp 3D cylinder lid)
+    const topLid = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+    topLid.setAttribute('cx', cx.toFixed(2));
+    topLid.setAttribute('cy', topY.toFixed(2));
+    topLid.setAttribute('rx', rx.toFixed(2));
+    topLid.setAttribute('ry', ry.toFixed(2));
+    topLid.setAttribute('fill', fill);
+    topLid.setAttribute('stroke', stroke);
+    topLid.setAttribute('stroke-width', String(sw));
+
+    svg.append(body, topLid);
+    return svg;
+  }
+
   const pts = getShapePolygonPoints(layer.type, w, h, pad);
   if (pts) {
     const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
@@ -201,6 +239,43 @@ export function drawShapeOnCanvas(ctx, layer) {
   } else if (layer.type === 'ellipse') {
     ctx.beginPath();
     ctx.ellipse(w / 2, h / 2, Math.max(0.5, w / 2 - pad), Math.max(0.5, h / 2 - pad), 0, 0, Math.PI * 2);
+  } else if (layer.type === 'database') {
+    const rx = Math.max(2, w / 2 - pad);
+    const ry = Math.max(4, Math.min((h - sw) * 0.16, rx * 0.42));
+    const cx = w / 2;
+    const topY = pad + ry;
+    const botY = Math.max(topY + 2, h - pad - ry);
+
+    // Cylinder body fill & stroke
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, rx, ry, 0, Math.PI, 0, false);
+    ctx.lineTo(cx + rx, botY);
+    ctx.ellipse(cx, botY, rx, ry, 0, 0, Math.PI, false);
+    ctx.closePath();
+    if (hasFill) {
+      ctx.fillStyle = layer.fill;
+      ctx.fill();
+    }
+    if (sw > 0) {
+      ctx.strokeStyle = layer.stroke;
+      ctx.lineWidth = sw;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+
+    // Top ellipse rim
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, rx, ry, 0, 0, Math.PI * 2);
+    if (hasFill) {
+      ctx.fillStyle = layer.fill;
+      ctx.fill();
+    }
+    if (sw > 0) {
+      ctx.strokeStyle = layer.stroke;
+      ctx.lineWidth = sw;
+      ctx.stroke();
+    }
+    return;
   } else {
     const pts = getShapePolygonPoints(layer.type, w, h, pad);
     if (!pts) return;
@@ -264,7 +339,7 @@ export function computeConnectorGeometry(
     strokeWidth = 2.5,
     arrowStart = 'none',
     arrowEnd = 'none',
-    curveStyle = 'arch',
+    curveStyle = 'free',
     curveOffset,
     cp1Offset = null,
     cp2Offset = null,
@@ -441,7 +516,7 @@ export function drawConnectorOnCanvas(ctx, layer) {
     strokeWidth: sw,
     arrowStart: layer.arrowStart,
     arrowEnd: layer.arrowEnd,
-    curveStyle: layer.curveStyle || 'arch',
+    curveStyle: layer.curveStyle || 'free',
     curveOffset: layer.curveOffset,
     cp1Offset: layer.cp1Offset,
     cp2Offset: layer.cp2Offset,

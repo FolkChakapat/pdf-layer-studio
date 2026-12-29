@@ -131,6 +131,19 @@ function deepClonePages(pages) {
   return JSON.parse(JSON.stringify(pages));
 }
 
+export const DEFAULT_FONT_SIZE = 16;
+
+export const PAGE_SIZE_PRESETS = [
+  { id: 'a4-portrait', label: 'A4 แนวตั้ง', sub: '210 × 297 mm', width: 595.28, height: 841.89 },
+  { id: 'a4-landscape', label: 'A4 แนวนอน', sub: '297 × 210 mm', width: 841.89, height: 595.28 },
+  { id: 'ppt-16-9', label: 'PowerPoint 16:9', sub: 'Widescreen Slide (960 × 540 pt)', width: 960, height: 540 },
+  { id: 'ppt-4-3', label: 'PowerPoint 4:3', sub: 'Standard Slide (720 × 540 pt)', width: 720, height: 540 },
+  { id: 'a3-portrait', label: 'A3 แนวตั้ง', sub: '297 × 420 mm', width: 841.89, height: 1190.55 },
+  { id: 'a5-portrait', label: 'A5 แนวตั้ง', sub: '148 × 210 mm', width: 419.53, height: 595.28 },
+  { id: 'letter', label: 'US Letter', sub: '8.5 × 11 in', width: 612, height: 792 },
+  { id: 'square', label: 'สี่เหลี่ยมจัตุรัส 1:1', sub: '720 × 720 pt', width: 720, height: 720 },
+];
+
 export const SHAPE_TYPES = [
   'rect',
   'roundedRect',
@@ -141,6 +154,7 @@ export const SHAPE_TYPES = [
   'star',
   'blockArrow',
   'callout',
+  'database',
 ];
 
 export const LINE_TYPES = ['line', 'arrow', 'doubleArrow', 'elbowArrow', 'curvedArrow'];
@@ -162,7 +176,7 @@ export const DEFAULT_TOOL_KEEP_MAP = {
   highlight: true,
   eraser: true,
   text: false,
-  shape: false,
+  shape: true,
   line: false,
   image: false,
 };
@@ -254,6 +268,15 @@ export const state = {
     mode: 'stroke', // 'stroke' (default: erase whole stroke/highlight) | 'partial' (erase touched portion)
     size: 16,
   },
+
+  toolColors: {
+    text: '#111827',
+    shapeStroke: '#4f46e5',
+    shapeFill: '#eef2ff',
+    line: '#1e293b',
+  },
+
+  lastPagePresetId: 'a4-portrait',
 
   /** Per-tool sticky setting: true = keep tool active after use, false = auto-switch back to Select */
   toolKeepMap: loadToolKeepMap(),
@@ -397,15 +420,19 @@ export function redo() {
 
 /* ==================== Page Actions (with Multi-Select) ==================== */
 
-export function addBlankPage(afterSelected = true) {
+export function addBlankPage(afterSelected = true, options = {}) {
   pushHistory();
+  const width = Math.max(120, Math.min(4000, parseFloat(options.width) || 595.28));
+  const height = Math.max(120, Math.min(4000, parseFloat(options.height) || 841.89));
+  const pageLabel = options.label || (Math.abs(width - 595.28) < 1 && Math.abs(height - 841.89) < 1 ? 'หน้าเปล่า A4' : `หน้าเปล่า (${Math.round(width)}×${Math.round(height)})`);
   const page = {
     id: createId('page'),
     sourceId: null,
     sourcePageIndex: -1,
     intrinsicRotation: 0,
-    baseWidth: 595.28,
-    baseHeight: 841.89,
+    baseWidth: width,
+    baseHeight: height,
+    pageLabel,
     rotation: 0,
     baseVisible: true,
     groups: {},
@@ -611,6 +638,7 @@ const LAYER_TYPE_LABELS = {
   star: 'ดาว',
   blockArrow: 'ลูกศรทึบ',
   callout: 'กล่องคำพูด',
+  database: 'ฐานข้อมูล',
   highlight: 'ไฮไลต์',
   draw: 'วาดเส้น',
   line: 'เส้นเชื่อม',
@@ -833,6 +861,40 @@ export function updateLayer(pageId, layerId, patch, recordHistory = true) {
     syncConnectedLines(page);
   }
   notify('layer-props');
+}
+
+export function updateLayersBatch(pageId, layerIds, patchOrFn, recordHistory = true) {
+  const page = state.pages.find((p) => p.id === pageId);
+  if (!page || !Array.isArray(layerIds) || !layerIds.length) return;
+  const idSet = new Set(layerIds);
+  const targets = page.layers.filter((l) => idSet.has(l.id));
+  if (!targets.length) return;
+  if (recordHistory) pushHistory();
+  let anyChanged = false;
+  for (const layer of targets) {
+    const patch = typeof patchOrFn === 'function' ? patchOrFn(layer) : patchOrFn;
+    if (!patch || typeof patch !== 'object') continue;
+    Object.assign(layer, patch);
+    if (layer.type === 'line') {
+      syncConnectorBounds(layer);
+    }
+    anyChanged = true;
+  }
+  if (anyChanged) {
+    syncConnectedLines(page);
+    notify('layer-props');
+  }
+}
+
+export function resizeBlankPage(pageId, width, height, label = '') {
+  const page = state.pages.find((p) => p.id === pageId);
+  if (!page) return false;
+  pushHistory();
+  page.baseWidth = Math.max(120, Math.min(4000, parseFloat(width) || page.baseWidth));
+  page.baseHeight = Math.max(120, Math.min(4000, parseFloat(height) || page.baseHeight));
+  if (label) page.pageLabel = label;
+  notify('pages');
+  return true;
 }
 
 export function deleteLayers(pageId, layerIds) {

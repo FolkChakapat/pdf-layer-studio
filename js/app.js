@@ -5,6 +5,8 @@
 import {
   state,
   SHAPE_TYPES,
+  LINE_TYPES,
+  PAGE_SIZE_PRESETS,
   DEFAULT_TOOL_KEEP_MAP,
   TOOL_KEEP_LABELS,
   getToolKeepGroup,
@@ -17,6 +19,7 @@ import {
   getSelectedLayers,
   getEffectivePageSize,
   addBlankPage,
+  resizeBlankPage,
   addLayer,
   addBatchLayersToPages,
   updateLayer,
@@ -29,6 +32,7 @@ import {
   moveLayerToExtreme,
   selectPage,
   selectLayer,
+  selectMultipleLayers,
   groupSelectedLayers,
   ungroupLayers,
   rotatePages,
@@ -740,14 +744,124 @@ function initBindings() {
     });
   });
 
-  // Blank page triggers
-  ['btn-add-blank', 'btn-welcome-blank'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('click', () => {
+  // Page Size Modal (Blank Page / PowerPoint Slide / Custom Size)
+  const pageSizeModal = document.getElementById('page-size-modal');
+  const presetsGrid = document.getElementById('page-size-presets-grid');
+  const customWInp = document.getElementById('custom-page-width');
+  const customHInp = document.getElementById('custom-page-height');
+  const btnResizeCur = document.getElementById('btn-resize-current-page');
+  let activePagePresetId = state.lastPagePresetId || 'a4-portrait';
+
+  const getSelectedPresetLabel = (w, h) => {
+    const matched = PAGE_SIZE_PRESETS.find(
+      (p) => Math.abs(p.width - w) < 1.5 && Math.abs(p.height - h) < 1.5
+    );
+    return matched ? matched.label : `กำหนดเอง (${Math.round(w)}×${Math.round(h)})`;
+  };
+
+  const renderPagePresetsGrid = () => {
+    if (!presetsGrid) return;
+    presetsGrid.innerHTML = '';
+    for (const preset of PAGE_SIZE_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `page-size-card${preset.id === activePagePresetId ? ' active' : ''}`;
+      const maxDim = Math.max(preset.width, preset.height);
+      const pw = Math.max(10, Math.round((preset.width / maxDim) * 28));
+      const ph = Math.max(10, Math.round((preset.height / maxDim) * 28));
+      btn.innerHTML = `
+        <span class="page-size-preview">
+          <span class="page-size-preview-box" style="width:${pw}px;height:${ph}px"></span>
+        </span>
+        <span class="page-size-card-meta">
+          <strong>${preset.label}</strong>
+          <small>${preset.sub}</small>
+        </span>
+      `;
+      btn.addEventListener('click', () => {
+        activePagePresetId = preset.id;
+        if (customWInp) customWInp.value = String(Math.round(preset.width * 100) / 100);
+        if (customHInp) customHInp.value = String(Math.round(preset.height * 100) / 100);
+        renderPagePresetsGrid();
+      });
+      btn.addEventListener('dblclick', () => {
+        activePagePresetId = preset.id;
+        state.lastPagePresetId = preset.id;
+        addBlankPage(true, { width: preset.width, height: preset.height, label: preset.label });
+        fitPageToViewport();
+        closePageSizeModal();
+        showToast(`เพิ่มหน้า "${preset.label}" แล้ว`, 'success');
+      });
+      presetsGrid.appendChild(btn);
+    }
+  };
+
+  const openPageSizeModal = () => {
+    if (!pageSizeModal) {
       const wasEmpty = state.pages.length === 0;
       addBlankPage(true);
       if (wasEmpty) fitPageToViewport();
-      showToast('เพิ่มหน้าเปล่า A4 แล้ว');
+      return;
+    }
+    const preset = PAGE_SIZE_PRESETS.find((p) => p.id === activePagePresetId) || PAGE_SIZE_PRESETS[0];
+    if (customWInp) customWInp.value = String(Math.round(preset.width * 100) / 100);
+    if (customHInp) customHInp.value = String(Math.round(preset.height * 100) / 100);
+    const curPage = getSelectedPage();
+    if (btnResizeCur) {
+      btnResizeCur.classList.toggle('hidden', !curPage || Boolean(curPage.sourceId));
+    }
+    renderPagePresetsGrid();
+    pageSizeModal.classList.remove('hidden');
+  };
+
+  const closePageSizeModal = () => {
+    pageSizeModal?.classList.add('hidden');
+  };
+
+  window.openPageSizeModalGlobal = openPageSizeModal;
+
+  ['btn-add-blank', 'btn-welcome-blank'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', openPageSizeModal);
+  });
+  document.getElementById('btn-close-page-size-modal')?.addEventListener('click', closePageSizeModal);
+  document.getElementById('btn-cancel-page-size')?.addEventListener('click', closePageSizeModal);
+  pageSizeModal?.addEventListener('click', (e) => {
+    if (e.target === pageSizeModal) closePageSizeModal();
+  });
+  [customWInp, customHInp].forEach((inp) => {
+    inp?.addEventListener('input', () => {
+      activePagePresetId = 'custom';
+      presetsGrid?.querySelectorAll('.page-size-card').forEach((c) => c.classList.remove('active'));
     });
+  });
+  document.getElementById('btn-swap-page-dims')?.addEventListener('click', () => {
+    if (!customWInp || !customHInp) return;
+    const tmp = customWInp.value;
+    customWInp.value = customHInp.value;
+    customHInp.value = tmp;
+    activePagePresetId = 'custom';
+    presetsGrid?.querySelectorAll('.page-size-card').forEach((c) => c.classList.remove('active'));
+  });
+  document.getElementById('btn-confirm-add-page')?.addEventListener('click', () => {
+    const w = Math.max(120, Math.min(4000, parseFloat(customWInp?.value || '595.28') || 595.28));
+    const h = Math.max(120, Math.min(4000, parseFloat(customHInp?.value || '841.89') || 841.89));
+    const label = getSelectedPresetLabel(w, h);
+    state.lastPagePresetId = activePagePresetId;
+    addBlankPage(true, { width: w, height: h, label });
+    fitPageToViewport();
+    closePageSizeModal();
+    showToast(`เพิ่มหน้า "${label}" แล้ว`, 'success');
+  });
+  btnResizeCur?.addEventListener('click', () => {
+    const curPage = getSelectedPage();
+    if (!curPage || curPage.sourceId) return;
+    const w = Math.max(120, Math.min(4000, parseFloat(customWInp?.value || '595.28') || 595.28));
+    const h = Math.max(120, Math.min(4000, parseFloat(customHInp?.value || '841.89') || 841.89));
+    const label = getSelectedPresetLabel(w, h);
+    resizeBlankPage(curPage.id, w, h, label);
+    fitPageToViewport();
+    closePageSizeModal();
+    showToast(`ปรับขนาดหน้าปัจจุบันเป็น "${label}" แล้ว`, 'success');
   });
 
   // Demo PDF triggers
@@ -764,13 +878,14 @@ function initBindings() {
   document.getElementById('btn-zoom-out').addEventListener('click', () => setZoom(state.zoom - 0.15));
   document.getElementById('btn-zoom-fit').addEventListener('click', () => fitPageToViewport());
 
-  // Ctrl + Wheel Zoom on viewport
+  // Ctrl / Cmd + Wheel & macOS Trackpad Pinch-to-Zoom on viewport
   document.getElementById('canvas-viewport').addEventListener(
     'wheel',
     (e) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        const delta = e.deltaY > 0 ? -0.1 : 0.1;
+        // Trackpad pinch emits small fractional deltaY; mouse wheel emits larger steps
+        const delta = Math.abs(e.deltaY) < 40 ? -e.deltaY * 0.01 : (e.deltaY > 0 ? -0.1 : 0.1);
         setZoom(state.zoom + delta);
       }
     },
@@ -900,10 +1015,17 @@ function initBindings() {
     });
   });
 
-  // Shapes dropdown menu
+  // Shapes split button: Left = use active shape immediately, Right caret = choose shape
+  document.getElementById('btn-shape-use')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closePopovers();
+    ensureAtLeastOnePage();
+    setActiveTool(state.activeShapeTool || 'rect');
+  });
+
   btnShapeMenu?.addEventListener('click', (e) => {
     e.stopPropagation();
-    const trigger = e.currentTarget;
+    const trigger = document.getElementById('shapes-dropdown') || e.currentTarget;
     const wasHidden = shapesPopover.classList.contains('hidden');
     closePopovers();
     if (wasHidden) {
@@ -922,10 +1044,17 @@ function initBindings() {
     });
   });
 
-  // Lines / Arrows dropdown menu
+  // Lines / Arrows split button: Left = use active line immediately, Right caret = choose type
+  document.getElementById('btn-line-use')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closePopovers();
+    ensureAtLeastOnePage();
+    setActiveTool(state.activeLineTool || 'arrow');
+  });
+
   btnLineMenu?.addEventListener('click', (e) => {
     e.stopPropagation();
-    const trigger = e.currentTarget;
+    const trigger = document.getElementById('lines-dropdown') || e.currentTarget;
     const wasHidden = linesPopover.classList.contains('hidden');
     closePopovers();
     if (wasHidden) {
@@ -979,6 +1108,7 @@ function initBindings() {
   document.getElementById('btn-hl-mode-pen')?.addEventListener('click', () => setHighlightMode('pen'));
   hlColor?.addEventListener('input', () => {
     state.highlightSettings.color = hlColor.value;
+    notify('tool');
   });
   document.getElementById('btn-quick-hl-eyedropper')?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -987,6 +1117,7 @@ function initBindings() {
       onPick: (hex) => {
         if (hlColor) hlColor.value = hex;
         state.highlightSettings.color = hex;
+        notify('tool');
         showToast(`ดูดสีไฮไลต์ ${hex} แล้ว`);
       },
     });
@@ -1012,6 +1143,7 @@ function initBindings() {
   const drawWidthVal = document.getElementById('quick-draw-width-val');
   drawColor.addEventListener('input', () => {
     state.drawSettings.color = drawColor.value;
+    notify('tool');
   });
   document.getElementById('btn-quick-draw-eyedropper')?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -1020,6 +1152,7 @@ function initBindings() {
       onPick: (hex) => {
         drawColor.value = hex;
         state.drawSettings.color = hex;
+        notify('tool');
         showToast(`ดูดสี ${hex} แล้ว`);
       },
     });
@@ -1027,6 +1160,43 @@ function initBindings() {
   drawWidth.addEventListener('input', () => {
     state.drawSettings.strokeWidth = parseInt(drawWidth.value, 10) || 3;
     drawWidthVal.textContent = `${state.drawSettings.strokeWidth}px`;
+  });
+
+  // Quick Color Preset Swatches (Highlight, Draw/Pen, Text/Shapes/Lines)
+  const applyQuickGeneralColor = (hex) => {
+    if (state.activeTool === 'text') {
+      state.toolColors.text = hex;
+    } else if (LINE_TYPES.includes(state.activeTool)) {
+      state.toolColors.line = hex;
+    } else {
+      state.toolColors.shapeStroke = hex;
+    }
+    notify('tool');
+  };
+
+  document.querySelectorAll('.quick-color-presets .quick-swatch').forEach((swatch) => {
+    swatch.addEventListener('click', () => {
+      const hex = swatch.dataset.color;
+      const target = swatch.closest('.quick-color-presets')?.dataset.presetTarget;
+      if (!hex || !target) return;
+      if (target === 'highlight') {
+        state.highlightSettings.color = hex;
+        if (hlColor) hlColor.value = hex;
+        notify('tool');
+      } else if (target === 'draw') {
+        state.drawSettings.color = hex;
+        if (drawColor) drawColor.value = hex;
+        notify('tool');
+      } else if (target === 'general') {
+        const genInp = document.getElementById('quick-general-color');
+        if (genInp) genInp.value = hex;
+        applyQuickGeneralColor(hex);
+      }
+    });
+  });
+
+  document.getElementById('quick-general-color')?.addEventListener('input', (e) => {
+    applyQuickGeneralColor(e.target.value);
   });
 
   // Per-Tool Sticky vs Auto-Reset Settings (Toolstrip quick toggle + Full Per-Tool Settings Modal)
@@ -1075,7 +1245,7 @@ function initBindings() {
   document.getElementById('btn-reset-tool-lock-defaults')?.addEventListener('click', () => {
     resetToolKeepDefaults();
     renderToolLockSettingsList();
-    showToast('คืนค่าเริ่มต้นแล้ว (ค้างเฉพาะ ปากกา, ไฮไลต์, ยางลบ)', 'info');
+    showToast('คืนค่าเริ่มต้นแล้ว (ค้างเฉพาะ ปากกา, ไฮไลต์, ยางลบ, รูปร่าง)', 'info');
   });
 
   document.getElementById('btn-tool-lock-mode')?.addEventListener('click', () => {
@@ -1363,6 +1533,33 @@ function initBindings() {
           if (groupSelectedLayers(page.id)) showToast('รวมกลุ่ม Layer เรียบร้อยแล้ว', 'success');
         }
       }
+      return;
+    }
+    if (mod && (code === 'KeyA' || keyLower === 'a')) {
+      const page = getSelectedPage();
+      if (page && page.layers.length > 0) {
+        const selectable = page.layers.filter((l) => l.visible !== false && !l.locked).map((l) => l.id);
+        if (selectable.length > 0) {
+          e.preventDefault();
+          selectMultipleLayers(selectable);
+          showToast(`เลือกทั้งหมด ${selectable.length} Layers`);
+        }
+      }
+      return;
+    }
+    if (mod && (e.key === '+' || e.key === '=')) {
+      e.preventDefault();
+      setZoom(state.zoom + 0.15);
+      return;
+    }
+    if (mod && e.key === '-') {
+      e.preventDefault();
+      setZoom(state.zoom - 0.15);
+      return;
+    }
+    if (mod && (code === 'Digit0' || e.key === '0')) {
+      e.preventDefault();
+      fitPageToViewport();
       return;
     }
     if (mod && (code === 'KeyD' || keyLower === 'd')) {
@@ -1779,8 +1976,13 @@ function initPageGridOrganizer() {
   });
 
   document.getElementById('btn-grid-add-blank')?.addEventListener('click', () => {
-    addBlankPage(true);
-    showToast('เพิ่มหน้าเปล่า A4 แล้ว');
+    close();
+    if (typeof window.openPageSizeModalGlobal === 'function') {
+      window.openPageSizeModalGlobal();
+    } else {
+      addBlankPage(true);
+      showToast('เพิ่มหน้าเปล่า A4 แล้ว');
+    }
   });
 
   document.getElementById('btn-grid-select-all')?.addEventListener('click', () => {
@@ -2133,6 +2335,22 @@ function initPwaSupport() {
   });
 }
 
+/* ==================== macOS Shortcut Labels Localization ==================== */
+
+function initMacShortcutLabels() {
+  const isMac = /Mac|iPod|iPhone|iPad/.test(navigator.platform || '') || /Mac OS X/.test(navigator.userAgent || '');
+  if (!isMac) return;
+  document.documentElement.dataset.platform = 'mac';
+  document.querySelectorAll('kbd').forEach((el) => {
+    if (el.textContent && el.textContent.includes('Ctrl')) {
+      el.textContent = el.textContent.replace(/Ctrl\+/g, '⌘').replace(/Ctrl/g, '⌘');
+    }
+  });
+  document.querySelectorAll('[title*="Ctrl"]').forEach((el) => {
+    el.title = el.title.replace(/Ctrl\+/g, '⌘').replace(/Ctrl/g, '⌘');
+  });
+}
+
 /* ==================== Bootstrap ==================== */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -2140,6 +2358,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderAll(reason);
     scheduleAutosave(reason);
   });
+  initMacShortcutLabels();
   initBindings();
   initPageGridOrganizer();
   initBatchOverlayModal();

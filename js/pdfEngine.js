@@ -2,7 +2,7 @@
  * PDF.js rendering cache + pdf-lib Merge & High-DPI Layer Export Engine.
  */
 
-import { state, SHAPE_TYPES, createId, nextSourceColor, pushHistory, notify, getDrawLayerStrokes, getEffectivePageSize } from './state.js';
+import { state, SHAPE_TYPES, DEFAULT_FONT_SIZE, createId, nextSourceColor, pushHistory, notify, getDrawLayerStrokes, getEffectivePageSize } from './state.js';
 import { drawShapeOnCanvas, drawConnectorOnCanvas } from './shapes.js';
 
 const PDFJS_CDN_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
@@ -499,7 +499,7 @@ export async function drawPageLayersToContext(page, ctx) {
         ctx.rect(pad, pad, Math.max(4, w - pad * 2), Math.max(4, h - pad * 2));
         ctx.clip();
 
-        const fontSize = layer.labelFontSize || 15;
+        const fontSize = layer.labelFontSize || DEFAULT_FONT_SIZE;
         const lineHeight = fontSize * 1.3;
         const fontWeight = layer.labelFontWeight || '600';
         const fontFamily = layer.labelFontFamily || 'Sarabun';
@@ -539,7 +539,7 @@ export async function drawPageLayersToContext(page, ctx) {
       ctx.rect(0, 0, w, h);
       ctx.clip();
 
-      const fontSize = layer.fontSize || 18;
+      const fontSize = layer.fontSize || DEFAULT_FONT_SIZE;
       const lineHeight = fontSize * (layer.lineHeight || 1.35);
       const fontWeight = layer.fontWeight || '400';
       const fontStyle = layer.fontStyle || 'normal';
