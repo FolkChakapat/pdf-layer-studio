@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>PDF Layer Studio — Headless MCP Render Runner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Kanit:ital,wght@0,400;0,600;0,700;1,400&family=Noto+Sans+Thai:wght@400;600;700&family=Prompt:ital,wght@0,400;0,600;0,700;1,400&family=Sarabun:ital,wght@0,400;0,600;0,700;1,400;1,700&display=swap"
+    rel="stylesheet"
+  />
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
+</head>
+<body>
+  <script type="module">
+    import { state, getEffectivePageSize } from '/js/state.js';
+    import { importProjectJsonData } from '/js/projectIO.js';
+    import {
+      getPdfJsDoc,
+      drawPageLayersToContext,
+      exportMergedPdf,
+      renderPageToJpgBlob,
+    } from '/js/pdfEngine.js';
+
+    const DEFAULT_FONT_LOADS = [
+      '400 16px "Sarabun"',
+      '600 16px "Sarabun"',
+      '700 16px "Sarabun"',
+      '400 16px "Inter"',
+      '600 16px "Inter"',
+      '700 16px "Inter"',
+    ];
+
+    async function ensureFontsLoadedForProject(projectData) {
+      if (!document.fonts || !document.fonts.load) return;
+      const descriptors = new Set(DEFAULT_FONT_LOADS);
+      const pages = Array.isArray(projectData?.pages) ? projectData.pages : [];
+      for (const p of pages) {
+        for (const l of (p?.layers || [])) {
+          if (!l || typeof l !== 'object') continue;
+          const ff = l.fontFamily || l.labelFontFamily;
+          if (!ff) continue;
+          const fw = String(l.fontWeight || l.labelFontWeight || '400');
+          const fs = l.fontStyle || 'normal';
+          descriptors.add(`${fs} ${fw} 16px "${ff}"`);
+          descriptors.add(`400 16px "${ff}"`);
+          descriptors.add(`600 16px "${ff}"`);
+          descriptors.add(`700 16px "${ff}"`);
+        }
+      }
+      await Promise.allSettled(Array.from(descriptors).map((d) => document.fonts.load(d)));
+      await document.fonts.ready;
+    }
+
+    function drawCoordinateGrid(ctx, pageW, pageH) {
+      ctx.save();
+      const stepMinor = 50;
+      const stepMajor = 100;
+
+      for (let x = stepMinor; x < pageW; x += stepMinor) {
+        const isMajor = x % stepMajor === 0;
+        ctx.beginPath();
+        ctx.strokeStyle = isMajor ? 'rgba(37, 99, 235, 0.28)' : 'rgba(100, 116, 139, 0.14)';
+        ctx.lineWidth = isMajor ? 1 : 0.5;
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, pageH);
+        ctx.stroke();
+      }
+      for (let y = stepMinor; y < pageH; y += stepMinor) {
+        const isMajor = y % stepMajor === 0;
+        ctx.beginPath();
+        ctx.strokeStyle = isMajor ? 'rgba(37, 99, 235, 0.28)' : 'rgba(100, 116, 139, 0.14)';
+        ctx.lineWidth = isMajor ? 1 : 0.5;
+        ctx.moveTo(0, y);
+        ctx.lineTo(pageW, y);
+        ctx.stroke();
+      }
+
+      ctx.font = '600 9px "Inter", sans-serif';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(29, 78, 216, 0.85)';
+      for (let x = stepMajor; x < pageW; x += stepMajor) {
+        ctx.fillText(String(x), x + 2, 2);
+      }
+      for (let y = stepMajor; y < pageH; y += stepMajor) {
+        ctx.fillText(String(y), 2, y + 2);
+      }
+      ctx.restore();
+    }
+
+    async function renderPageToPngBytes(page, { scale = 1.5, showGrid = false } = {}) {
+      const { width: pageW, height: pageH } = getEffectivePageSize(page);
+      const maxEdgeScale = 4096 / Math.max(1, pageW, pageH);
+      const effScale = Math.max(0.5, Math.min(Number(scale) || 1.5, maxEdgeScale));
+
+      const pixelW = Math.max(1, Math.round(pageW * effScale));
+      const pixelH = Math.max(1, Math.round(pageH * effScale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = pixelW;
+      canvas.height = pixelH;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, pixelW, pixelH);
+
+      if (page.sourceId && page.baseVisible !== false) {
+        const pdfDoc = await getPdfJsDoc(page.sourceId);
+        if (pdfDoc) {
+          const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
+          const totalRotation = ((page.intrinsicRotation || 0) + (page.rotation || 0)) % 360;
+          const viewport = pdfPage.getViewport({ scale: effScale, rotation: totalRotation });
+          await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+        }
+      }
+
+      if (Array.isArray(page.layers) && page.layers.length > 0) {
+        ctx.save();
+        ctx.scale(effScale, effScale);
+        await drawPageLayersToContext(page, ctx);
+        ctx.restore();
+      }
+
+      if (showGrid) {
+        ctx.save();
+        ctx.scale(effScale, effScale);
+        drawCoordinateGrid(ctx, pageW, pageH);
+        ctx.restore();
+      }
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('Failed to encode PNG preview');
+      const buf = await blob.arrayBuffer();
+      return {
+        bytes: new Uint8Array(buf),
+        pixelWidth: pixelW,
+        pixelHeight: pixelH,
+        pageWidth: pageW,
+        pageHeight: pageH,
+        effectiveScale: effScale,
+      };
+    }
+
+    async function inspectPdfTextItems(page) {
+      const { width: pageW, height: pageH } = getEffectivePageSize(page);
+      if (!page.sourceId) {
+        return {
+          pageId: page.id,
+          pageWidth: pageW,
+          pageHeight: pageH,
+          hasBasePdf: false,
+          items: [],
+        };
+      }
+      const pdfDoc = await getPdfJsDoc(page.sourceId);
+      if (!pdfDoc) {
+        return {
+          pageId: page.id,
+          pageWidth: pageW,
+          pageHeight: pageH,
+          hasBasePdf: false,
+          items: [],
+        };
+      }
+      const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
+      const totalRotation = ((page.intrinsicRotation || 0) + (page.rotation || 0)) % 360;
+      const viewport = pdfPage.getViewport({ scale: 1, rotation: totalRotation });
+      const textContent = await pdfPage.getTextContent();
+      const items = [];
+      for (const item of textContent.items || []) {
+        const str = String(item.str || '');
+        if (!str.trim()) continue;
+        const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
+        const fontHeight = Math.hypot(tx[2], tx[3]) || Number(item.height) || 10;
+        const x = Math.round(tx[4] * 100) / 100;
+        const y = Math.round((tx[5] - fontHeight) * 100) / 100;
+        const w = Math.round(Math.max(1, Number(item.width) || 0) * 100) / 100;
+        const h = Math.round(fontHeight * 1.15 * 100) / 100;
+        items.push({ text: str, x, y, width: w, height: h });
+      }
+      return {
+        pageId: page.id,
+        pageWidth: pageW,
+        pageHeight: pageH,
+        hasBasePdf: true,
+        itemCount: items.length,
+        items,
+      };
+    }
+
+    async function postResultBytes(jobId, token, bytes, contentType = 'application/octet-stream') {
+      const res = await fetch(`/__mcp_api__/result/${encodeURIComponent(jobId)}?token=${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': contentType },
+        body: bytes,
+      });
+      if (!res.ok) {
+        throw new Error(`Result upload failed: HTTP ${res.status}`);
+      }
+    }
+
+    window.__PDF_STUDIO_MCP__ = {
+      ready: true,
+      async runJob(jobId, token) {
+        const res = await fetch(`/__mcp_api__/job/${encodeURIComponent(jobId)}?token=${encodeURIComponent(token)}`);
+        if (!res.ok) {
+          throw new Error(`Failed to fetch job payload: HTTP ${res.status}`);
+        }
+        const job = await res.json();
+        const { op, project, params = {} } = job;
+
+        await ensureFontsLoadedForProject(project);
+        importProjectJsonData(project, { mode: 'replace' });
+
+        if (op === 'render_base_png') {
+          const idx = Number.isInteger(params.pageIndex) ? params.pageIndex : 0;
+          const page = state.pages[idx];
+          if (!page) throw new Error(`Page index ${idx} not found (total ${state.pages.length})`);
+          const { width: pageW, height: pageH } = getEffectivePageSize(page);
+          const effScale = Math.max(0.5, Math.min(Number(params.scale) || 1.5, 2400 / Math.max(1, pageW, pageH)));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(pageW * effScale));
+          canvas.height = Math.max(1, Math.round(pageH * effScale));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          if (page.sourceId && page.baseVisible !== false) {
+            const pdfDoc = await getPdfJsDoc(page.sourceId);
+            if (pdfDoc) {
+              const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
+              const totalRotation = ((page.intrinsicRotation || 0) + (page.rotation || 0)) % 360;
+              const viewport = pdfPage.getViewport({ scale: effScale, rotation: totalRotation });
+              await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+            }
+          }
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          await postResultBytes(jobId, token, bytes, 'image/png');
+          return { ok: true, pageId: page.id, byteLength: bytes.byteLength };
+        }
+
+        if (op === 'render_png') {
+          const idx = Number.isInteger(params.pageIndex) ? params.pageIndex : 0;
+          const page = state.pages[idx];
+          if (!page) throw new Error(`Page index ${idx} not found (total ${state.pages.length})`);
+          const rendered = await renderPageToPngBytes(page, {
+            scale: params.scale ?? 1.5,
+            showGrid: Boolean(params.showGrid),
+          });
+          await postResultBytes(jobId, token, rendered.bytes, 'image/png');
+          return {
+            ok: true,
+            pageId: page.id,
+            pageIndex: idx,
+            pageWidth: rendered.pageWidth,
+            pageHeight: rendered.pageHeight,
+            pixelWidth: rendered.pixelWidth,
+            pixelHeight: rendered.pixelHeight,
+            effectiveScale: rendered.effectiveScale,
+            byteLength: rendered.bytes.byteLength,
+          };
+        }
+
+        if (op === 'export_pdf') {
+          const dpiScale = Math.max(1, Math.min(4, Number(params.dpiScale) || 3));
+          const pageIds = Array.isArray(params.pageIds) && params.pageIds.length > 0 ? params.pageIds : null;
+          const pdfBytes = await exportMergedPdf({ dpiScale, pageIds });
+          await postResultBytes(jobId, token, pdfBytes, 'application/pdf');
+          return {
+            ok: true,
+            pageCount: pageIds ? pageIds.length : state.pages.length,
+            dpiScale,
+            byteLength: pdfBytes.byteLength,
+          };
+        }
+
+        if (op === 'export_jpg') {
+          const idx = Number.isInteger(params.pageIndex) ? params.pageIndex : 0;
+          const page = state.pages[idx];
+          if (!page) throw new Error(`Page index ${idx} not found (total ${state.pages.length})`);
+          const blob = await renderPageToJpgBlob(page, {
+            scale: params.dpiScale ?? 2,
+            quality: params.quality ?? 0.92,
+          });
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          await postResultBytes(jobId, token, bytes, 'image/jpeg');
+          return {
+            ok: true,
+            pageId: page.id,
+            pageIndex: idx,
+            byteLength: bytes.byteLength,
+          };
+        }
+
+        if (op === 'inspect_pdf_text') {
+          const idx = Number.isInteger(params.pageIndex) ? params.pageIndex : 0;
+          const page = state.pages[idx];
+          if (!page) throw new Error(`Page index ${idx} not found (total ${state.pages.length})`);
+          const info = await inspectPdfTextItems(page);
+          return { ok: true, ...info };
+        }
+
+        throw new Error(`Unknown MCP runner operation: ${op}`);
+      },
+    };
+  </script>
+</body>
+</html>

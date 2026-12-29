@@ -1,5 +1,28 @@
 # Project Log
 
+## 2026-12-29 — Interactive MCP App Canvas (SEP-1865 + Antigravity Side Pane & Global View)
+
+- Upgraded `mcp_server/` with a full single-file **Interactive MCP App** (`ui://pdf-layer-studio/studio.html`, MIME `text/html;profile=mcp-app`, CSP allowing Google Fonts):
+  - Built `mcp_server/app_src/` (`main.js`, `styles.css`, `build_app.mjs`, `package.json`) using `@modelcontextprotocol/ext-apps` (`App`, `applyDocumentTheme`, `applyHostStyleVariables`) and directly bundling `js/shapes.js` into self-contained `mcp_server/studio_app.html` (`~553 KiB`).
+  - Added public entrypoint tool `open_studio_canvas` (`aux_pane` with `hideFloatingComposer: true` + `global` entrypoints, safe `{}` empty-args launch) and 5 app-only tools (`visibility: ["app"]`): `app_list_projects`, `app_load_page_state` (with `render_base_png` headless PDF background rendering), `app_save_layer_changes` (eager persistence for drag/resize/inline text/props/add/delete/z-order + live bound-connector syncing), `app_create_quick_project`, and `app_export_project`.
+  - Added Antigravity plugin template under `mcp_server/antigravity-plugin/` (`plugin.json`, `mcp_config.json`) and live selection context pills (`updateModelContext`) + `Ask AI to refine` (`sendMessage`) gated by `getHostCapabilities()`.
+- Verified all 20 tools (15 public + 5 app-only), 3 resources, stdio wire `_meta`, and interactive save/export flows via `.\.venv\Scripts\python.exe mcp_server/test_mcp.py`.
+- Synchronized `.agents/skills/pdf-layer-studio/SKILL.md` (and global mirror `~/.gemini/config/skills/pdf-layer-studio/SKILL.md`), `README.md`, `mcp_server/README.md`, and `wiki/mcp-server.md`.
+
+## 2026-12-29 — Local Python MCP Server (Semantic Authoring + Headless Visual Preview & Export)
+
+- Added a local Python MCP server under `mcp_server/` (`server.py`, `__main__.py`, `project_engine.py`, `headless_bridge.py`, `render_runner.html`, `test_mcp.py`, `requirements.txt`, `README.md`) supporting both MCP SDK v2 (`MCPServer`) and v1 (`FastMCP`) over `stdio` (default) or `streamable-http`/`sse`, plus root `.venv/` setup and `.gitignore` entries:
+  - **Part 1 (Semantic Authoring & Token Efficiency — 9 tools):** `create_project`, `inspect_project` (strips all base64 payloads), `manage_pages`, `add_layers` (auto-fills schema defaults and embeds local `image_path` assets), `connect_layers`, `update_layers` (surgical single-page or cross-page edits + connector re-sync), `delete_layers`, `arrange_layers` (align, distribute, row/column/grid, Z-order), and `validate_project` backed directly by `.agents/skills/pdf-layer-studio/scripts/validate_project.py`.
+  - **Part 2 (Visual Headless Preview & PDF Pipeline — 5 tools):** `import_pdf_as_project` (`pypdf` exact dimensions & rotations), `inspect_pdf_page_text` (`pdf.js` top-left bounding boxes for accurate annotations/whiteouts), `render_page_preview` (returns inline MCP `ImageContent` PNG rendered via real frontend ES modules & Google Fonts in headless Chromium CDP, with optional `show_grid=True` 50pt/100pt ruler), `export_pdf` (high-DPI merged PDF with preserved vectors & clickable Link Annotations), and `export_jpg`.
+  - **Resources (2):** `pdflayer://presets` and `pdflayer://schema`.
+- Verified all 14 tools, 2 resources, stdio MCP client handshake, real Thai/English Chromium PNG rendering, PDF Link Annotation export, JPG export, and PDF round-trip import via `python mcp_server/test_mcp.py`.
+- Synchronized `.agents/skills/pdf-layer-studio/SKILL.md` (and global mirror `~/.gemini/config/skills/pdf-layer-studio/SKILL.md`), updated `README.md`, and documented architecture in `wiki/mcp-server.md` and `wiki/index.md`.
+
+## 2026-12-29 — Add Project Memory Rule (`AGENTS.md`) for Mandatory Skill Sync
+
+- Added always-on workspace rule [`AGENTS.md`](../AGENTS.md) requiring every project update to review and synchronize `.agents/skills/pdf-layer-studio/` (`SKILL.md`, `references/schema.md`, `scripts/validate_project.py`) and mirror changes to the global skill copy at `~/.gemini/config/skills/pdf-layer-studio/`.
+- Updated `wiki/index.md` to reference `AGENTS.md`.
+
 ## 2026-12-29 — Quick Zoom Shortcuts (`100%` & `Fit to Screen`)
 
 - Added dedicated **`100%`** (`#btn-zoom-100`, shortcut `Ctrl+1`/`⌘1`/`1`, highlighted when at `100%`) and **`Fit to Screen`** (`#btn-zoom-fit-btn`, shortcut `Ctrl+0`/`⌘0`/`0`) quick buttons inside `.zoom-controls` on Desktop/Tablet and inside `#more-actions-sheet` on Mobile/Tablet (`index.html`, `css/styles.css`, `js/app.js`, `js/renderer.js`, `js/i18n.js`).

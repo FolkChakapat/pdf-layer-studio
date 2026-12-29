@@ -44,6 +44,16 @@ Then open `http://127.0.0.1:8080` in your browser. You can optionally pass a cus
 python serve.py 3000
 ```
 
+## Local MCP Server & Interactive MCP App (AI Agent Integration)
+
+PDF Layer Studio also includes a local Python **Model Context Protocol (MCP)** server (`mcp_server/`) providing 15 public tools (semantic authoring, base64-free inspection, headless Chromium PNG visual preview, PDF text-coordinate extraction, high-DPI PDF/JPG export, and an **Interactive MCP App Canvas** via `open_studio_canvas` / `ui://pdf-layer-studio/studio.html` for live in-chat & side-pane drag/resize/inline editing) plus 5 app-only persistence tools.
+
+```powershell
+.\.venv\Scripts\python.exe -m mcp_server
+```
+
+See [`mcp_server/README.md`](./mcp_server/README.md) for `.venv` setup, client configuration, Antigravity plugin packaging, and tool documentation.
+
 ## Project Structure
 
 ```text

@@ -1,0 +1,5 @@
+{
+  "name": "pdf-layer-studio",
+  "version": "1.0.0",
+  "description": "PDF Layer Studio MCP Server & Interactive Canvas App for creating, visually editing, and exporting .pdflayer.json documents and annotated PDFs."
+}

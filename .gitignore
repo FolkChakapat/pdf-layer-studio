@@ -1,5 +1,8 @@
 __pycache__/
 *.py[cod]
+.venv/
+venv/
+mcp_server/app_src/node_modules/
 .DS_Store
 Thumbs.db
 *.pdflayer.json

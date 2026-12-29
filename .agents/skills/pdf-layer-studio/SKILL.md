@@ -130,3 +130,20 @@ drag-and-dropping the file onto the page, then edit every layer freely and expor
 to high-DPI **PDF** (with clickable hyperlinks preserved) or **JPG** (single `.jpg`
 or multi-page `.zip`). The web studio also supports bilingual **TH / EN** UI
 switching and importing `.jpg` pages alongside PDFs.
+
+## Optional: Local Python MCP Server (Semantic Tools + Visual Self-Check)
+
+When working inside an MCP-enabled client connected to the bundled local MCP server
+(`python -m mcp_server`, see `mcp_server/README.md`), prefer the MCP tools for
+multi-page projects, PDF annotations, or iterative visual polish:
+
+- Use `create_project` / `import_pdf_as_project`, `add_layers`, `connect_layers`,
+  `arrange_layers`, and `update_layers` to avoid writing boilerplate JSON defaults
+  or embedding large base64 strings in chat context.
+- Use `inspect_project` for base64-free summaries and `inspect_pdf_page_text` to
+  read exact top-left `(x, y, width, height)` coordinates from imported PDF pages.
+- Call `render_page_preview` (with optional `show_grid=True`) to visually inspect
+  the real rendered Thai/English typography and connector routing before delivering,
+  `open_studio_canvas` to launch or refresh the Interactive MCP App Canvas in-chat
+  or in the side pane for live drag/resize/inline editing, and `export_pdf` /
+  `export_jpg` when the user wants final rendered outputs on disk.

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "studio": {
+      "command": "<REPO_PATH>/.venv/Scripts/python.exe",
+      "args": [
+        "<REPO_PATH>/mcp_server/server.py"
+      ]
+    }
+  }
+}

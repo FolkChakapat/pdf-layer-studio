@@ -19,8 +19,10 @@ This is the persistent knowledge base for **PDF Layer Studio**, a 100% client-si
 
 - [Adaptive Multi-Platform Layout & PWA Support](./responsive-pwa.md) — Single-URL Desktop/iPad/Mobile layouts, touch gestures, and PWA installation setup.
 - [CI/CD & Cloudflare Deployment](./ci-cd-deployment.md) — GitHub Actions workflow, `cloudflare.config.ts`, secrets, and branch deployment setup.
+- [Local Python MCP Server](./mcp-server.md) — Token-efficient semantic authoring tools, base64-free inspection, headless Chromium visual PNG previews, PDF text coordinate extraction, and high-DPI PDF/JPG export.
 - [Change Log](./log.md) — Chronological log of project infrastructure and feature updates.
 
-## Agent Skills
+## Agent Rules & Skills
 
+- [Project Rules (`AGENTS.md`)](../AGENTS.md) — Always-on workspace rules requiring the `pdf-layer-studio` skill (project copy and global mirror), Service Worker cache, and wiki to stay synchronized on every project update.
 - [`pdf-layer-studio` Skill](../.agents/skills/pdf-layer-studio/SKILL.md) — Portable AI agent skill (schema reference + zero-dependency Python validator/connector auto-syncer/asset embedder) for generating `.pdflayer.json` projects from anywhere. Also installed globally at `~/.gemini/config/skills/pdf-layer-studio/`.
