@@ -1,5 +1,13 @@
 # Project Log
 
+## 2026-12-29 — Mobile Visual-Viewport Lock & Toolbar Auto-Scaling on Browser Zoom
+
+- **Prevented Browser-Level Page Zoom Clipping Toolbars Off-Screen (`index.html`, `css/styles.css`, `js/app.js`, `js/interactions.js`, `sw.js`):**
+  - Updated `<meta name="viewport">` to include `maximum-scale=1.0, user-scalable=no, viewport-fit=cover`, added `overscroll-behavior: none`, and applied `touch-action: manipulation` / `touch-action: pan-x` to mobile toolbars so rapid taps or edge pinches never zoom the outer browser page.
+  - Added global `gesturestart`/`gesturechange`/`gestureend` and multi-touch `touchmove` prevention in `initMobileViewportGuard()` (`js/app.js`) so Safari/mobile browsers cannot hijack 2-finger pinches started near chrome bars.
+  - Added live `window.visualViewport` auto-scaling & pinning (`.app-shell.vv-locked` with `translate3d(vv.offsetLeft, vv.offsetTop, 0) scale(1 / vv.scale)` and matching `vv.width * scale × vv.height * scale` dimensions), plus counter-scaled popover/modal positioning (`positionToolPopover`, `html.vv-zoomed`) and effective-scale pointer math in `getPageCoordsFromPointer()`, `handleRotateGesture()`, and `applyPinchTransform()` (`js/interactions.js`), guaranteeing toolbars remain 100% on-screen and interactive even if mobile Safari forces viewport zoom or opens the soft keyboard.
+  - Bumped Service Worker cache to `pdf-layer-studio-v9`.
+
 ## 2026-12-29 — Major Studio Upgrade (11-Item Productivity, Mobile & macOS Batch)
 
 - **Blank Page Size Presets & PowerPoint Slide Mode (`js/state.js`, `js/app.js`, `js/renderer.js`, `index.html`, `css/styles.css`):**

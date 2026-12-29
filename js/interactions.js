@@ -52,9 +52,13 @@ const ANCHOR_NAMES = ['top', 'right', 'bottom', 'left'];
 
 function getPageCoordsFromPointer(e, stageEl) {
   const rect = stageEl.getBoundingClientRect();
+  const page = getSelectedPage();
+  const effScale = page
+    ? rect.width / Math.max(1, getEffectivePageSize(page).width)
+    : state.zoom;
   return {
-    x: (e.clientX - rect.left) / state.zoom,
-    y: (e.clientY - rect.top) / state.zoom,
+    x: (e.clientX - rect.left) / effScale,
+    y: (e.clientY - rect.top) / effScale,
   };
 }
 
@@ -913,12 +917,22 @@ export function initCanvasInteractions() {
       if (moreFit) moreFit.textContent = label;
     };
 
+    const getShellZoomCompensation = () => {
+      const appEl = document.getElementById('app');
+      const vv = window.visualViewport;
+      if (appEl?.classList.contains('vv-locked') && vv && vv.scale > 1.005) {
+        return vv.scale;
+      }
+      return 1;
+    };
+
     const applyPinchTransform = () => {
       pinchRaf = 0;
       if (!pinchState) return;
       const { stageStartLeft, stageStartTop, localX, localY, lastMidX, lastMidY, appliedRatio, previewZoom } = pinchState;
-      const tx = (lastMidX - stageStartLeft) - localX * appliedRatio;
-      const ty = (lastMidY - stageStartTop) - localY * appliedRatio;
+      const comp = getShellZoomCompensation();
+      const tx = ((lastMidX - stageStartLeft) - localX * appliedRatio) * comp;
+      const ty = ((lastMidY - stageStartTop) - localY * appliedRatio) * comp;
       stage.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${appliedRatio.toFixed(4)})`;
       updateZoomReadoutLive(previewZoom);
     };
@@ -966,11 +980,12 @@ export function initCanvasInteractions() {
       }
 
       // Anchor scroll cleanly to the exact focal point under the user's fingers
+      const comp = getShellZoomCompensation();
       const newStageRect = stage.getBoundingClientRect();
       const targetScreenX = newStageRect.left + localX * appliedRatio;
       const targetScreenY = newStageRect.top + localY * appliedRatio;
-      viewport.scrollLeft = Math.max(0, viewport.scrollLeft + (targetScreenX - lastMidX));
-      viewport.scrollTop = Math.max(0, viewport.scrollTop + (targetScreenY - lastMidY));
+      viewport.scrollLeft = Math.max(0, viewport.scrollLeft + (targetScreenX - lastMidX) * comp);
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + (targetScreenY - lastMidY) * comp);
     };
 
     const enterMultiTouchLock = () => {
@@ -1818,8 +1833,9 @@ function handleResizeGesture(startEvt, stageEl, nodeEl, page, layer, handle) {
 
 function handleRotateGesture(startEvt, stageEl, nodeEl, page, layer) {
   const rect = stageEl.getBoundingClientRect();
-  const centerX = rect.left + (layer.x + layer.width / 2) * state.zoom;
-  const centerY = rect.top + (layer.y + layer.height / 2) * state.zoom;
+  const effScale = rect.width / Math.max(1, getEffectivePageSize(page).width);
+  const centerX = rect.left + (layer.x + layer.width / 2) * effScale;
+  const centerY = rect.top + (layer.y + layer.height / 2) * effScale;
   let rotated = false;
 
   const onMove = (e) => {

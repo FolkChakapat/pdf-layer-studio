@@ -55,6 +55,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-ui);
@@ -107,6 +108,46 @@ html, body {
   width: 100vw;
   height: 100vh;
   height: 100dvh;
+}
+
+/* Live Visual-Viewport Lock: keeps all toolbars scaled & pinned 1:1 inside the visible screen even if mobile browser zooms or keyboard opens */
+.app-shell.vv-locked {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  will-change: transform;
+}
+
+html.vv-zoomed .modal-backdrop,
+html.vv-zoomed .page-grid-backdrop {
+  left: var(--vv-left, 0px);
+  top: var(--vv-top, 0px);
+  width: var(--vv-width, 100vw);
+  height: var(--vv-height, 100dvh);
+  right: auto;
+  bottom: auto;
+}
+
+html.vv-zoomed .modal-dialog,
+html.vv-zoomed .page-grid-shell {
+  transform: scale(var(--vv-inv-scale, 1));
+  transform-origin: center center;
+}
+
+/* Prevent double-tap / pinch browser zoom on chrome bars while keeping smooth horizontal scroll on toolstrips */
+.topbar,
+.mobile-bottom-nav,
+.adaptive-page-switcher,
+.touch-selection-bar,
+.tool-popover {
+  touch-action: manipulation;
+}
+
+.toolstrip,
+.tool-options-bar {
+  touch-action: pan-x;
 }
 
 /* Topbar */

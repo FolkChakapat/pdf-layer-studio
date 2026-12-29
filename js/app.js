@@ -970,23 +970,38 @@ function initBindings() {
   const positionToolPopover = (triggerBtn, popoverEl) => {
     if (!triggerBtn || !popoverEl) return;
     const rect = triggerBtn.getBoundingClientRect();
-    const vpW = window.visualViewport ? window.visualViewport.width : window.innerWidth;
-    const vpH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    const popW = Math.min(popoverEl.offsetWidth || 244, vpW - 24);
-    const popH = popoverEl.offsetHeight || 220;
-    const leftPx = Math.max(12, Math.min(vpW - 12 - popW, rect.left + rect.width / 2 - popW / 2));
+    const vv = window.visualViewport;
+    const vvLeft = vv ? vv.offsetLeft : 0;
+    const vvTop = vv ? vv.offsetTop : 0;
+    const vpW = vv ? vv.width : window.innerWidth;
+    const vpH = vv ? vv.height : window.innerHeight;
+    const vvScale = vv && vv.scale > 1.005 ? vv.scale : 1;
+    const invScale = 1 / vvScale;
+
+    const rawPopW = popoverEl.offsetWidth || 244;
+    const rawPopH = popoverEl.offsetHeight || 220;
+    const popW = Math.min(rawPopW * invScale, vpW - 24 * invScale);
+    const popH = rawPopH * invScale;
+    const pad = 12 * invScale;
+    const gap = 8 * invScale;
+
+    const leftPx = Math.max(
+      vvLeft + pad,
+      Math.min(vvLeft + vpW - pad - popW, rect.left + rect.width / 2 - popW / 2)
+    );
 
     popoverEl.style.left = `${Math.round(leftPx)}px`;
-    popoverEl.style.transform = 'none';
+    popoverEl.style.transformOrigin = '0 0';
+    popoverEl.style.transform = vvScale > 1.005 ? `scale(${invScale.toFixed(4)})` : 'none';
 
-    const openUpward = vpW < 768 || rect.bottom + popH + 16 > vpH;
+    const openUpward = vpW * vvScale < 768 || rect.bottom + popH + 16 * invScale > vvTop + vpH;
     if (openUpward) {
-      const topPx = Math.max(12, rect.top - popH - 8);
+      const topPx = Math.max(vvTop + pad, rect.top - popH - gap);
       popoverEl.style.top = `${Math.round(topPx)}px`;
       popoverEl.style.bottom = 'auto';
     } else {
-      const topPx = Math.min(vpH - popH - 12, rect.bottom + 8);
-      popoverEl.style.top = `${Math.round(Math.max(12, topPx))}px`;
+      const topPx = Math.min(vvTop + vpH - popH - pad, rect.bottom + gap);
+      popoverEl.style.top = `${Math.round(Math.max(vvTop + pad, topPx))}px`;
       popoverEl.style.bottom = 'auto';
     }
   };
@@ -2351,6 +2366,113 @@ function initMacShortcutLabels() {
   });
 }
 
+/* ==================== Mobile Visual-Viewport Lock & Toolbar Auto-Scaling ==================== */
+
+function initMobileViewportGuard() {
+  const appEl = document.getElementById('app');
+  const rootEl = document.documentElement;
+  if (!appEl) return;
+
+  // 1. Prevent native Safari/mobile browser page-level pinch-zoom globally (even when a finger touches a toolbar)
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
+    document.addEventListener(
+      evtName,
+      (e) => {
+        e.preventDefault();
+      },
+      { passive: false }
+    );
+  });
+
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches && e.touches.length >= 2) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  // 2. Dynamically scale & pin .app-shell to window.visualViewport whenever browser zoom or soft keyboard shifts it
+  const vv = window.visualViewport;
+  if (!vv) return;
+
+  let syncRaf = 0;
+
+  const isAdaptiveViewport = () =>
+    rootEl.dataset.layout === 'mobile' ||
+    rootEl.dataset.layout === 'tablet' ||
+    window.innerWidth <= 1080 ||
+    window.matchMedia('(pointer: coarse)').matches;
+
+  const applyVisualViewportSync = () => {
+    syncRaf = 0;
+    const scale = vv.scale || 1;
+    const isBrowserZoomed = scale > 1.005;
+    const isOffset = Math.abs(vv.offsetLeft) > 0.5 || Math.abs(vv.offsetTop) > 0.5;
+    const isHeightShrunk = Math.abs(vv.height - window.innerHeight) > 2;
+    const shouldLock = isAdaptiveViewport() && (isBrowserZoomed || isOffset || isHeightShrunk);
+
+    if (!shouldLock) {
+      if (appEl.classList.contains('vv-locked')) {
+        appEl.classList.remove('vv-locked');
+        appEl.style.width = '';
+        appEl.style.height = '';
+        appEl.style.transform = '';
+      }
+      rootEl.classList.remove('vv-zoomed');
+      rootEl.style.removeProperty('--vv-inv-scale');
+      rootEl.style.removeProperty('--vv-left');
+      rootEl.style.removeProperty('--vv-top');
+      rootEl.style.removeProperty('--vv-width');
+      rootEl.style.removeProperty('--vv-height');
+      return;
+    }
+
+    const invScale = 1 / scale;
+    const logicalW = Math.max(320, Math.round(vv.width * scale));
+    const logicalH = Math.max(240, Math.round(vv.height * scale));
+
+    appEl.classList.add('vv-locked');
+    appEl.style.width = `${logicalW}px`;
+    appEl.style.height = `${logicalH}px`;
+    appEl.style.transform = `translate3d(${vv.offsetLeft.toFixed(2)}px, ${vv.offsetTop.toFixed(2)}px, 0) scale(${invScale.toFixed(5)})`;
+
+    rootEl.classList.toggle('vv-zoomed', isBrowserZoomed || isOffset);
+    rootEl.style.setProperty('--vv-inv-scale', invScale.toFixed(5));
+    rootEl.style.setProperty('--vv-left', `${vv.offsetLeft.toFixed(2)}px`);
+    rootEl.style.setProperty('--vv-top', `${vv.offsetTop.toFixed(2)}px`);
+    rootEl.style.setProperty('--vv-width', `${vv.width.toFixed(2)}px`);
+    rootEl.style.setProperty('--vv-height', `${vv.height.toFixed(2)}px`);
+
+    // Keep any open floating popover aligned inside the live visual viewport
+    const shapesPop = document.getElementById('shapes-popover');
+    const linesPop = document.getElementById('lines-popover');
+    if (shapesPop && !shapesPop.classList.contains('hidden')) {
+      shapesPop.classList.add('hidden');
+      document.getElementById('btn-shape-menu')?.setAttribute('aria-expanded', 'false');
+    }
+    if (linesPop && !linesPop.classList.contains('hidden')) {
+      linesPop.classList.add('hidden');
+      document.getElementById('btn-line-menu')?.setAttribute('aria-expanded', 'false');
+    }
+  };
+
+  const scheduleSync = () => {
+    if (!syncRaf) {
+      syncRaf = requestAnimationFrame(applyVisualViewportSync);
+    }
+  };
+
+  vv.addEventListener('resize', scheduleSync);
+  vv.addEventListener('scroll', scheduleSync);
+  window.addEventListener('resize', scheduleSync);
+  window.addEventListener('orientationchange', () => setTimeout(scheduleSync, 180));
+  window.addEventListener('focusout', () => setTimeout(scheduleSync, 120));
+  scheduleSync();
+}
+
 /* ==================== Bootstrap ==================== */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -2366,6 +2488,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initPanelResizers();
   initCanvasInteractions();
   initAdaptiveLayout();
+  initMobileViewportGuard();
   initPwaSupport();
   initAutosaveRecovery();
   renderAll('init');
