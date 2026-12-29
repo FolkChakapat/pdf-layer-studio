@@ -5,6 +5,7 @@
 
 import { state, getSelectedPage, getEffectivePageSize } from './state.js';
 import { drawPageLayersToContext } from './pdfEngine.js';
+import { t } from './i18n.js';
 
 let activeCleanup = null;
 
@@ -72,7 +73,7 @@ export async function startEyedropper({ triggerBtn = null, onPick, onCancel } = 
   const loupeCtx = loupeCanvas.getContext('2d');
   const prevStatus = statusTool ? statusTool.textContent : '';
   if (statusTool) {
-    statusTool.textContent = 'โหมดดูดสี: เลื่อนเมาส์บนหน้าเอกสารแล้วคลิกเพื่อดูดสี (กด Esc เพื่อยกเลิก)';
+    statusTool.textContent = t('status.eyedropper');
   }
 
   stage.classList.add('eyedropper-active');

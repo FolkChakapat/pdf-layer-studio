@@ -55,7 +55,13 @@ Apply these layout principles so the result looks intentional and legible on fir
     `Prompt`, `Inter`, `Georgia`.
   - Text boxes clip overflow (`overflow: hidden` / canvas clip). Always allocate
     **20–30% extra height** (and generous width) for Thai text with tall tone
-    marks and multi-line paragraphs.
+    marks and multi-line paragraphs (and multi-line watermarks). Optional
+    `"underline": true` renders crisp underlines on both web stage and PDF/JPG export.
+  - **Clickable Hyperlinks (`link`):** Any `text`, `image`, or shape layer
+    (`SHAPE_TYPES`) can carry an optional `"link": "https://..."` (or `mailto:` / `tel:`)
+    URL. PDF Layer Studio displays a clickable `🔗` badge on the canvas and embeds
+    standards-compliant clickable PDF URI Link Annotations (`/Subtype /Link`) on
+    high-DPI PDF export.
   - Use a clear hierarchy: e.g., Title `26–34 pt` (`700`), Section Heading
     `16–20 pt` (`700`), Body `13–16 pt` (`400`), Caption/Badge `10–12 pt` (`600`).
 - **Prefer Shape Labels & Smart Connectors for Diagrams:**
@@ -67,7 +73,9 @@ Apply these layout principles so the result looks intentional and legible on fir
     (`{ "layerId": "<shape_id>", "anchor": "top"|"right"|"bottom"|"left"|"center" }`).
     When the user drags shapes on the web canvas, bound connectors follow automatically.
   - Use `route: "elbow"` for clean 90° flowcharts/architecture diagrams,
-    `route: "straight"` for direct links, and `route: "curved"` for feedback loops.
+    `route: "straight"` for direct links, and `route: "curved"` (the default
+    arrow style in the Studio toolbar, with `"curveStyle": "free"` or `"arch"`)
+    for smooth curves and feedback loops.
 - **Group Logical Units:** Put multi-layer cards, headers, or diagram clusters into
   `page.groups` via matching `groupId` so the user can move or collapse them cleanly.
 - **Color Palette:** Pick a cohesive palette (1 primary accent, 1 secondary accent,
@@ -105,8 +113,10 @@ What `--fix` automatically guarantees:
    (including rotated target shapes) and exact connector bounding boxes (`x, y, width, height`).
 3. Converts any `worldStrokes` helper array on `draw` layers into normalized
    `strokes` (`nx`, `ny` in `[0, 1]`) with a properly padded bounding box.
-4. Checks for missing fields, invalid enums, broken group/source references, and
-   warns if any layer overflows page bounds.
+4. Checks for missing fields, invalid enums, broken group/source references,
+   hyperlink URL safety (`link` on `text`, `image`, and shape layers), and
+   warns if any layer overflows page bounds or has insufficient height for
+   multi-line text.
 
 Fix any reported errors and re-run until validation exits with code `0`.
 
@@ -117,4 +127,6 @@ and remind them they can open or insert it directly in **PDF Layer Studio** via
 the **Import JSON** (`นำเข้า JSON`) modal (choosing a file or pasting JSON text,
 either to start a fresh project or to insert between existing pages) or by
 drag-and-dropping the file onto the page, then edit every layer freely and export
-to PDF.
+to high-DPI **PDF** (with clickable hyperlinks preserved) or **JPG** (single `.jpg`
+or multi-page `.zip`). The web studio also supports bilingual **TH / EN** UI
+switching and importing `.jpg` pages alongside PDFs.

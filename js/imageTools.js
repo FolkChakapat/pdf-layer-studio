@@ -4,6 +4,8 @@
  *  2. Interactive Image Cropping with live preview & aspect ratio presets
  */
 
+import { t } from './i18n.js';
+
 function loadImg(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -327,7 +329,7 @@ export async function openCropImageModal(layer, onApply) {
     boxEl.style.height = `${crop.h * 100}%`;
     const pxW = Math.round(crop.w * natW);
     const pxH = Math.round(crop.h * natH);
-    infoEl.textContent = `ขนาดหลังครอป: ${pxW} × ${pxH} px`;
+    infoEl.textContent = t('crop.sizeReadout', { w: pxW, h: pxH });
   };
   updateBoxUI();
 

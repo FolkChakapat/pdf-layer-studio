@@ -1,5 +1,33 @@
 # Project Log
 
+## 2026-12-29 — Hyperlinks (Text/Image/Shapes + PDF Link Annotations), Multi-Line Watermark Fix, Curved Arrow Default & Skill Update
+
+- **Clickable Hyperlinks on Text, Images & Shapes (`js/state.js`, `js/renderer.js`, `js/pdfEngine.js`, `js/i18n.js`, `css/styles.css`):**
+  - Added optional `link` URL property (normalized via `normalizeHyperlinkUrl()`, rejecting unsafe schemes) to `text`, `image`, and `SHAPE_TYPES` layers, plus optional `underline` toggle (`U`) for `text` layers (rendered on stage and high-DPI PDF/JPG exports).
+  - Added a **Hyperlink (`🔗`)** section in Properties Inspector with URL input, Open in New Tab (`↗`), and Clear (`✕`), clickable `🔗` stage badges (`.layer-link-badge`), and `🔗` indicators in the Layers stack.
+  - Upgraded `exportMergedPdf()` (`attachPdfLinkAnnotations()`) to embed standards-compliant PDF URI Link Annotations (`/Subtype /Link` with `/S /URI`) matching each visible linked layer's bounding box (including rotated layers).
+- **Multi-Line Watermark & Auto-Expanding Text Height Fix (`index.html`, `js/app.js`, `js/state.js`, `js/renderer.js`):**
+  - Upgraded `#wm-text` in `#batch-overlay-modal` to a multi-line `<textarea>` and computed exact wrapped `boxW` / `boxH` using `measureTextBoxMetrics()` (`Canvas 2D` + Thai `Intl.Segmenter`).
+  - Added center-preserving auto-height expansion (`maybeExpandTextLayerHeight()`) inside `updateLayer()` whenever editing `text`, `fontSize`, or `lineHeight` would overflow a text box (preserving vertical center when `vAlign === 'middle'` so rotated watermarks never clip or drift off-center), and updated `.layer-text-content` vertical alignment to `safe center` / `safe flex-end`.
+- **Curved Arrow Default (`js/state.js`, `index.html`, `js/app.js`, `js/renderer.js`):**
+  - Changed default `state.activeLineTool` (toolbar icon, split button, and `A` shortcut) from `'arrow'` to `'curvedArrow'` (`ลูกศรโค้ง`).
+- **Updated `pdf-layer-studio` Agent Skill (`.agents/skills/pdf-layer-studio/` & global `~/.gemini/config/skills/pdf-layer-studio/`):**
+  - Documented `link` (hyperlinks), `underline`, multi-line text/watermark sizing, curved arrow default, JPG import/export, and TH/EN UI in `SKILL.md` and `references/schema.md`, and added `link` URL validation & `--fix` scheme normalization to `scripts/validate_project.py`.
+- Bumped Service Worker cache to `pdf-layer-studio-v12` (`sw.js`).
+
+## 2026-12-29 — JPG Document Import/Export, Thai/English Language Switcher & Live Composite Page Thumbnails
+
+- **JPG Document Import & Export (`js/pdfEngine.js`, `js/projectIO.js`, `js/app.js`, `index.html`, `css/styles.css`):**
+  - Added `importJpgFiles()` with EXIF orientation detection and native JPEG embedding into 1-page in-memory PDFs (aspect-ratio normalized to A4/16:9 point scales) so imported JPG documents seamlessly support layers, rotation, Undo/Redo, Auto-Save, `.pdflayer.json`, and PDF/JPG export. Added entry points in Topbar (`#btn-import-jpg`), Empty Welcome Screen (`#btn-welcome-import-jpg`), Pages Sidebar (`#btn-sidebar-add-jpg`), Full-Screen Page Grid Modal, Adaptive More Actions Sheet, and drag-and-drop onto empty workspace or pages areas.
+  - Added `renderPageToJpgBlob()`, `exportPagesAsJpg()`, and a zero-dependency pure-JS UTF-8 `buildZipBlob()` (ZIP STORE) packager. Upgraded `#export-modal` with a **PDF / JPG** format toggle, JPG compression quality slider (`60%–100%`), and multi-page output choice (single `.zip` archive or separate `.jpg` downloads) across All, Selected, and Custom Range scopes, with iOS/iPadOS Ready-to-Save Share Sheet support.
+- **Bilingual Thai / English Language Switcher (`js/i18n.js`, `index.html`, `css/styles.css`, `js/app.js`, `js/renderer.js`, `js/state.js`, `js/interactions.js`, `js/eyedropper.js`, `js/imageTools.js`, `js/pdfEngine.js`):**
+  - Added `js/i18n.js` (`localStorage: pdfStudio.lang`, default `th`) with full `th`/`en` translation dictionaries, `data-i18n*` DOM translation runner, macOS `⌘` shortcut localization, and reactive `onLangChange()` updates.
+  - Added instant **TH / EN** segmented toggle (`#lang-toggle-group`) in the Topbar (Desktop/Tablet/Mobile) and inside `#more-actions-sheet`.
+- **Live Composite Page Thumbnails (`js/pdfEngine.js`, `js/renderer.js`):**
+  - Added offscreen double-buffered `renderCompositePageToCanvas()` rendering both the base PDF page and all visible layers in exact z-order for `#pages-list` and `#page-grid-modal`.
+  - Replaced static base-only thumbnail cache keys with a fast deterministic FNV-1a `computePageThumbKey(page)` fingerprint covering base dimensions, rotation, visibility, and every visible layer's geometry/style/strokes, plus debounced in-place thumbnail refresh (`scheduleActivePageThumbRefresh()`) on `layer-props` edits for zero-flicker live previews.
+- Updated `sw.js` (`APP_SHELL` includes `./js/i18n.js`, cache bumped to `pdf-layer-studio-v11`) and verified all 3 features live across Desktop (`1440×900`) and Mobile (`390×844`) with 0 console errors.
+
 ## 2026-12-29 — Import JSON Modal (File or Raw Text, Start Fresh or Insert Between Pages)
 
 - **Flexible JSON Project Importer (`js/projectIO.js`):**

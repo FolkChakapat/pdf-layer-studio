@@ -101,6 +101,7 @@ Every layer object supports these base fields:
 | `visible` | `boolean` | `true` | `false` hides the layer from both stage and PDF export. |
 | `locked` | `boolean` | `false` | Prevents accidental edits on stage until unlocked. |
 | `groupId` | `string \| null` | `null` | Optional key in `page.groups`. Keep members of the same group contiguous in `page.layers`. |
+| `link` | `string` | `""` | Optional hyperlink URL (`https://...`, `http://...`, `mailto:...`, `tel:...`) supported on `text`, `image`, and `SHAPE_TYPES` layers. Embedded as a clickable PDF Link Annotation (`/Subtype /Link`) when exporting to PDF. |
 
 ---
 
@@ -127,22 +128,26 @@ Every layer object supports these base fields:
   "fontSize": 28,
   "fontWeight": "700",
   "fontStyle": "normal",
+  "underline": false,
   "color": "#0f172a",
   "bgColor": "transparent",
   "align": "left",
   "vAlign": "middle",
   "lineHeight": 1.35,
-  "padding": 6
+  "padding": 6,
+  "link": "https://example.com"
 }
 ```
 
 - **Supported `fontFamily` values:** `"Sarabun"`, `"Noto Sans Thai"`, `"Kanit"`, `"Prompt"`, `"Inter"`, `"Georgia"`.
 - **`fontWeight`:** `"400"`, `"500"`, `"600"`, `"700"`, `"800"` (or `"normal"` / `"bold"`).
 - **`fontStyle`:** `"normal"` | `"italic"`.
+- **`underline`:** Optional `boolean` (`false` by default). Draws an underline on stage and in high-DPI PDF/JPG exports.
 - **`align`:** `"left"` | `"center"` | `"right"`.
 - **`vAlign`:** `"top"` | `"middle"` | `"bottom"`.
 - **`bgColor`:** Hex color (e.g., `"#eef2ff"`) or `"transparent"`. Renders with a `4 pt` rounded corner background.
-- **`text`:** Supports `\n` line breaks and Thai word segmentation (`Intl.Segmenter`).
+- **`text`:** Supports `\n` line breaks and Thai word segmentation (`Intl.Segmenter`). Ensure `height` accommodates all lines (including multi-line watermarks).
+- **`link`:** Optional clickable URL (`https://`, `http://`, `mailto:`, `tel:`). Exported as a native PDF URI Link Annotation.
 
 ---
 
@@ -184,12 +189,13 @@ Valid `type` values (`SHAPE_TYPES`):
   "labelFontWeight": "600",
   "labelColor": "#1e1b4b",
   "labelAlign": "center",
-  "labelVAlign": "middle"
+  "labelVAlign": "middle",
+  "link": "https://example.com/api-docs"
 }
 ```
 
 - Set `"fill": "transparent"` for outline-only shapes, or `"stroke": "transparent"` and `"strokeWidth": 0` for borderless fills.
-- All shapes optionally render centered/aligned text via `label` and `label*` fields (padded by `8 pt` inside the box).
+- All shapes optionally render centered/aligned text via `label` and `label*` fields (padded by `8 pt` inside the box) and optionally carry a clickable `"link"` URL.
 
 ---
 
@@ -329,11 +335,13 @@ Uses normalized stroke coordinates (`nx`, `ny` in `[0, 1]` relative to the layer
   "opacity": 1,
   "visible": true,
   "locked": false,
-  "groupId": null
+  "groupId": null,
+  "link": "https://example.com"
 }
 ```
 
-- `src` should be a base64 `data:image/<png|jpeg|webp|svg+xml>;base64,...` URL so the project works 100% offline with no CORS issues during high-DPI PDF export.
+- `src` should be a base64 `data:image/<png|jpeg|webp|svg+xml>;base64,...` URL so the project works 100% offline with no CORS issues during high-DPI PDF/JPG export.
+- Optional `"link"` embeds a clickable PDF Link Annotation over the image bounds when exporting to PDF.
 
 ---
 

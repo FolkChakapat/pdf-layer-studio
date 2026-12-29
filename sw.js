@@ -4,12 +4,13 @@
  * enabling "Add to Home Screen" installation and offline shell fallback.
  */
 
-const CACHE_NAME = 'pdf-layer-studio-v10';
+const CACHE_NAME = 'pdf-layer-studio-v12';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
   './css/styles.css',
+  './js/i18n.js',
   './js/app.js',
   './js/state.js',
   './js/renderer.js',

@@ -6,6 +6,8 @@
  *  - Shapes, Text (horizontal & vertical alignment), Images, Freehand, and Smart Connectors (Lines/Arrows)
  */
 
+import { t, getShapeLabel, getLineLabel } from './i18n.js';
+
 const SOURCE_PALETTE = [
   '#6366f1',
   '#10b981',
@@ -21,6 +23,97 @@ let uidCounter = 1;
 export function createId(prefix = 'id') {
   uidCounter += 1;
   return `${prefix}_${Date.now().toString(36)}_${uidCounter.toString(36)}`;
+}
+
+/**
+ * Normalize and validate a user-entered hyperlink URL.
+ * Rejects dangerous schemes (javascript:, data:, vbscript:) and prepends https:// when omitted.
+ */
+export function normalizeHyperlinkUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
+  if (/^(https?:|mailto:|tel:)/i.test(trimmed)) return trimmed;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return `mailto:${trimmed}`;
+  return `https://${trimmed}`;
+}
+
+let textMeasureCtx = null;
+function getTextMeasureCtx() {
+  if (textMeasureCtx) return textMeasureCtx;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  textMeasureCtx = c.getContext('2d');
+  return textMeasureCtx;
+}
+
+/**
+ * Measure wrapped text lines and required box dimensions (matches pdfEngine.js wrapping logic).
+ */
+export function measureTextBoxMetrics(
+  text,
+  {
+    fontFamily = 'Sarabun',
+    fontSize = DEFAULT_FONT_SIZE,
+    fontWeight = '400',
+    fontStyle = 'normal',
+    lineHeight = 1.35,
+    padding = 6,
+    maxWidth = 400,
+  } = {}
+) {
+  const ctx = getTextMeasureCtx();
+  const paragraphs = String(text || '').split('\n');
+  const lhPx = fontSize * (lineHeight || 1.35);
+  const availW = Math.max(20, maxWidth - padding * 2);
+
+  if (!ctx) {
+    const lines = Math.max(1, paragraphs.length);
+    return {
+      lineCount: lines,
+      maxLineWidth: maxWidth,
+      neededHeight: lines * lhPx + padding * 2 + 4,
+    };
+  }
+
+  ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px "${fontFamily}", "Sarabun", "Noto Sans Thai", sans-serif`;
+
+  let maxRawLineW = 0;
+  const wrapped = [];
+  for (const para of paragraphs) {
+    if (!para) {
+      wrapped.push('');
+      continue;
+    }
+    maxRawLineW = Math.max(maxRawLineW, ctx.measureText(para).width);
+
+    let tokens;
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      const seg = new Intl.Segmenter('th', { granularity: 'word' });
+      tokens = Array.from(seg.segment(para), (s) => s.segment);
+    } else {
+      tokens = para.split(/(\s+)/);
+    }
+
+    let current = '';
+    for (const token of tokens) {
+      const test = current + token;
+      if (ctx.measureText(test).width <= availW || !current) {
+        current = test;
+      } else {
+        wrapped.push(current);
+        current = token.trimStart ? (token.trim() === '' ? '' : token) : token;
+      }
+    }
+    wrapped.push(current);
+  }
+
+  const lineCount = Math.max(1, wrapped.length);
+  return {
+    lineCount,
+    maxLineWidth: maxRawLineW + padding * 2 + 8,
+    neededHeight: Math.ceil(lineCount * lhPx + padding * 2 + 6),
+  };
 }
 
 export function getDrawLayerStrokes(layer) {
@@ -249,7 +342,7 @@ export const state = {
 
   activeTool: 'select', // select | text | image | highlight | draw | <SHAPE_TYPES> | <LINE_TYPES>
   activeShapeTool: 'rect',
-  activeLineTool: 'arrow',
+  activeLineTool: 'curvedArrow',
   zoom: 1.0,
 
   drawSettings: {
@@ -424,7 +517,7 @@ export function addBlankPage(afterSelected = true, options = {}) {
   pushHistory();
   const width = Math.max(120, Math.min(4000, parseFloat(options.width) || 595.28));
   const height = Math.max(120, Math.min(4000, parseFloat(options.height) || 841.89));
-  const pageLabel = options.label || (Math.abs(width - 595.28) < 1 && Math.abs(height - 841.89) < 1 ? 'หน้าเปล่า A4' : `หน้าเปล่า (${Math.round(width)}×${Math.round(height)})`);
+  const pageLabel = options.label || (Math.abs(width - 595.28) < 1 && Math.abs(height - 841.89) < 1 ? t('page.blankA4') : t('page.blankCustom', { w: Math.round(width), h: Math.round(height) }));
   const page = {
     id: createId('page'),
     sourceId: null,
@@ -650,11 +743,17 @@ export function addLayer(pageId, layerData, selectAfter = true) {
   ensurePageGroups(page);
   pushHistory();
 
-  let defaultLabel = LAYER_TYPE_LABELS[layerData.type] || 'Layer';
+  let defaultLabel =
+    layerData.type === 'text' ? t('tool.text') :
+    layerData.type === 'image' ? t('tool.image') :
+    layerData.type === 'highlight' ? t('tool.highlight') :
+    layerData.type === 'draw' ? t('layers.penName') :
+    SHAPE_TYPES.includes(layerData.type) ? getShapeLabel(layerData.type) :
+    (LAYER_TYPE_LABELS[layerData.type] || 'Layer');
   if (layerData.type === 'line') {
-    if (layerData.arrowStart === 'arrow' && layerData.arrowEnd === 'arrow') defaultLabel = 'ลูกศรสองหัว';
-    else if (layerData.arrowEnd === 'arrow' || layerData.arrowStart === 'arrow') defaultLabel = 'ลูกศร';
-    else defaultLabel = 'เส้นตรง';
+    if (layerData.arrowStart === 'arrow' && layerData.arrowEnd === 'arrow') defaultLabel = getLineLabel('doubleArrow');
+    else if (layerData.arrowEnd === 'arrow' || layerData.arrowStart === 'arrow') defaultLabel = getLineLabel('arrow');
+    else defaultLabel = getLineLabel('line');
   }
   const sameTypeCount = page.layers.filter((l) => l.type === layerData.type).length + 1;
 
@@ -848,13 +947,55 @@ export function updateGroupMembers(pageId, groupId, patch) {
   notify('layers');
 }
 
+function maybeExpandTextLayerHeight(layer, patch) {
+  if (!layer || layer.type !== 'text') return patch;
+  const touchesText =
+    Object.prototype.hasOwnProperty.call(patch, 'text') ||
+    Object.prototype.hasOwnProperty.call(patch, 'fontSize') ||
+    Object.prototype.hasOwnProperty.call(patch, 'lineHeight');
+  if (!touchesText || Object.prototype.hasOwnProperty.call(patch, 'height')) {
+    return patch;
+  }
+
+  const nextText = Object.prototype.hasOwnProperty.call(patch, 'text') ? patch.text : layer.text;
+  const nextFontSize = patch.fontSize || layer.fontSize || DEFAULT_FONT_SIZE;
+  const nextLineHeight = patch.lineHeight || layer.lineHeight || 1.35;
+  const nextFontFamily = patch.fontFamily || layer.fontFamily || 'Sarabun';
+  const nextFontWeight = patch.fontWeight || layer.fontWeight || '400';
+  const nextFontStyle = patch.fontStyle || layer.fontStyle || 'normal';
+  const nextPadding = patch.padding ?? layer.padding ?? 6;
+  const boxW = patch.width || layer.width || 220;
+
+  const { neededHeight } = measureTextBoxMetrics(nextText, {
+    fontFamily: nextFontFamily,
+    fontSize: nextFontSize,
+    fontWeight: nextFontWeight,
+    fontStyle: nextFontStyle,
+    lineHeight: nextLineHeight,
+    padding: nextPadding,
+    maxWidth: boxW,
+  });
+
+  if (neededHeight > (layer.height || 0)) {
+    const oldH = layer.height || 0;
+    const nextPatch = { ...patch, height: neededHeight };
+    const vAlign = patch.vAlign || layer.vAlign || 'top';
+    if (vAlign === 'middle' && !Object.prototype.hasOwnProperty.call(patch, 'y')) {
+      nextPatch.y = (layer.y || 0) - (neededHeight - oldH) / 2;
+    }
+    return nextPatch;
+  }
+  return patch;
+}
+
 export function updateLayer(pageId, layerId, patch, recordHistory = true) {
   const page = state.pages.find((p) => p.id === pageId);
   if (!page) return;
   const layer = page.layers.find((l) => l.id === layerId);
   if (!layer) return;
   if (recordHistory) pushHistory();
-  Object.assign(layer, patch);
+  const effectivePatch = maybeExpandTextLayerHeight(layer, patch);
+  Object.assign(layer, effectivePatch);
   if (layer.type === 'line') {
     syncConnectorBounds(layer);
   } else {
@@ -942,7 +1083,7 @@ export function duplicateSelectedLayers(pageId) {
   const clones = targets.map((orig) => {
     const clone = JSON.parse(JSON.stringify(orig));
     clone.id = idMap.get(orig.id);
-    clone.name = `${clone.name} (สำเนา)`;
+    clone.name = `${clone.name} ${t('layers.copySuffix')}`;
     clone.locked = false;
     if (clone.type === 'line') {
       clone.x1 += 18;
@@ -974,7 +1115,7 @@ export function duplicateSelectedLayers(pageId) {
           groupMap.set(orig.groupId, newGid);
           page.groups[newGid] = {
             id: newGid,
-            name: `${page.groups[orig.groupId].name} (สำเนา)`,
+            name: `${page.groups[orig.groupId].name} ${t('layers.copySuffix')}`,
             collapsed: false,
           };
         }
@@ -1174,7 +1315,7 @@ export function pasteClipboardLayers(targetPageId) {
           const origGrp = state.clipboard.groups[orig.groupId];
           page.groups[newGid] = {
             id: newGid,
-            name: samePage ? `${origGrp.name} (คัดลอก)` : origGrp.name,
+            name: samePage ? `${origGrp.name} ${t('layers.pasteSuffix')}` : origGrp.name,
             collapsed: false,
           };
         }

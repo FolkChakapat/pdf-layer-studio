@@ -2,8 +2,10 @@
  * PDF.js rendering cache + pdf-lib Merge & High-DPI Layer Export Engine.
  */
 
-import { state, SHAPE_TYPES, DEFAULT_FONT_SIZE, createId, nextSourceColor, pushHistory, notify, getDrawLayerStrokes, getEffectivePageSize } from './state.js';
+import { state, SHAPE_TYPES, DEFAULT_FONT_SIZE, createId, nextSourceColor, pushHistory, notify, getDrawLayerStrokes, getEffectivePageSize, normalizeHyperlinkUrl } from './state.js';
 import { drawShapeOnCanvas, drawConnectorOnCanvas } from './shapes.js';
+import { t } from './i18n.js';
+import { buildZipBlob } from './projectIO.js';
 
 const PDFJS_CDN_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
 const PDFJS_WORKER_CDN = `${PDFJS_CDN_BASE}/build/pdf.worker.min.js`;
@@ -116,14 +118,14 @@ export async function importPdfFiles(fileList, onProgress) {
 
   for (const file of files) {
     const filename = file.name || 'document.pdf';
-    if (onProgress) onProgress(`กำลังอ่านไฟล์ "${filename}"...`);
+    if (onProgress) onProgress(t('engine.readingFile', { name: filename }));
 
     const bytes = await readFileBytes(file);
     if (!bytes || bytes.length === 0) {
-      throw new Error(`ไฟล์ "${filename}" ว่างเปล่า (0 bytes) — กรุณาลองเปิดใน Chrome/Edge หรือเลือกไฟล์จากโฟลเดอร์ในเครื่อง`);
+      throw new Error(`ไฟล์ "${filename}" ว่างเปล่า (0 bytes)`);
     }
 
-    if (onProgress) onProgress(`กำลังวิเคราะห์โครงสร้าง "${filename}" (${(bytes.length / 1024 / 1024).toFixed(1)} MB)...`);
+    if (onProgress) onProgress(t('engine.analyzingPdf', { name: filename, mb: (bytes.length / 1024 / 1024).toFixed(1) }));
 
     // Parse with pdf.js to inspect page count and intrinsic dimensions/rotations
     const pdfDoc = await openPdfJsDocument(bytes, filename);
@@ -148,7 +150,7 @@ export async function importPdfFiles(fileList, onProgress) {
 
     for (let i = 1; i <= pdfDoc.numPages; i++) {
       if (onProgress && (i === 1 || i % 5 === 0 || i === pdfDoc.numPages)) {
-        onProgress(`กำลังโหลด "${filename}" หน้า ${i}/${pdfDoc.numPages}...`);
+        onProgress(t('engine.loadingPdfPage', { name: filename, cur: i, total: pdfDoc.numPages }));
       }
       const pdfPage = await pdfDoc.getPage(i);
       const viewport = pdfPage.getViewport({ scale: 1 });
@@ -174,6 +176,182 @@ export async function importPdfFiles(fileList, onProgress) {
         state.selectedPageIds = [pageObj.id];
         state.lastClickedPageIndex = state.pages.length - 1;
       }
+    }
+  }
+
+  if (addedPagesCount > 0) {
+    notify('pages');
+  }
+  return addedPagesCount;
+}
+
+/**
+ * Inspect JPEG EXIF Orientation tag (returns 1 for normal/absent, 2-8 for transformed).
+ */
+function readJpegExifOrientation(bytes) {
+  if (!bytes || bytes.length < 12 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 2;
+  while (offset + 4 <= view.byteLength) {
+    const marker = view.getUint16(offset, false);
+    offset += 2;
+    if (marker === 0xffe1) {
+      if (offset + 8 > view.byteLength) return 1;
+      if (view.getUint32(offset + 2, false) !== 0x45786966) return 1; // "Exif"
+      const tiffStart = offset + 8;
+      if (tiffStart + 8 > view.byteLength) return 1;
+      const little = view.getUint16(tiffStart, false) === 0x4949;
+      const firstIfdOffset = view.getUint32(tiffStart + 4, little);
+      const ifdStart = tiffStart + firstIfdOffset;
+      if (ifdStart + 2 > view.byteLength) return 1;
+      const entries = view.getUint16(ifdStart, little);
+      for (let i = 0; i < entries; i++) {
+        const entryOff = ifdStart + 2 + i * 12;
+        if (entryOff + 12 > view.byteLength) break;
+        if (view.getUint16(entryOff, little) === 0x0112) {
+          return view.getUint16(entryOff + 8, little);
+        }
+      }
+      return 1;
+    } else if ((marker & 0xff00) !== 0xff00) {
+      break;
+    } else {
+      if (offset + 2 > view.byteLength) break;
+      const segLen = view.getUint16(offset, false);
+      if (segLen < 2) break;
+      offset += segLen;
+    }
+  }
+  return 1;
+}
+
+function decodeImageFileForPage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const natW = img.naturalWidth || img.width;
+      const natH = img.naturalHeight || img.height;
+      URL.revokeObjectURL(url);
+      resolve({ img, natW, natH });
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err || new Error('Invalid image'));
+    };
+    img.src = url;
+  });
+}
+
+async function normalizeImageToJpegBytes(img, natW, natH, quality = 0.94) {
+  const maxEdge = 4096;
+  const ratio = Math.min(1, maxEdge / Math.max(1, natW, natH));
+  const w = Math.max(1, Math.round(natW * ratio));
+  const h = Math.max(1, Math.round(natH * ratio));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+  if (!blob) throw new Error('JPEG conversion failed');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/**
+ * Import one or more JPG (or compatible image) files as document pages.
+ * Wraps each image into a crisp native 1-page PDF in memory so every studio feature
+ * (layers, rotation, thumbnails, Undo, Autosave, .pdflayer.json, PDF & JPG export) works 100% seamlessly.
+ */
+export async function importJpgFiles(fileList, onProgress) {
+  await ensurePdfJsWorker();
+  const files = Array.from(fileList || []);
+  if (!files.length) return 0;
+
+  const { PDFDocument } = window.PDFLib;
+  let addedPagesCount = 0;
+  let historyPushed = false;
+
+  for (let idx = 0; idx < files.length; idx++) {
+    const file = files[idx];
+    const filename = file.name || `image-${idx + 1}.jpg`;
+    if (onProgress) {
+      onProgress(t('engine.convertingJpg', { name: filename, cur: idx + 1, total: files.length }));
+    }
+
+    const rawBytes = await readFileBytes(file);
+    if (!rawBytes || rawBytes.length === 0) {
+      throw new Error(`File "${filename}" is empty (0 bytes)`);
+    }
+
+    const { img, natW, natH } = await decodeImageFileForPage(file);
+    const aspect = natW / Math.max(1, natH);
+    const targetMaxEdge = aspect >= 1.5 || aspect <= 1 / 1.5 ? 960 : 841.89;
+    const ptScale = Math.min(1, targetMaxEdge / Math.max(1, natW, natH));
+    const pageW = Math.max(120, Math.round(natW * ptScale * 100) / 100);
+    const pageH = Math.max(120, Math.round(natH * ptScale * 100) / 100);
+
+    const outDoc = await PDFDocument.create();
+    const exifOrient = readJpegExifOrientation(rawBytes);
+    const isStandardJpeg = rawBytes.length > 3 && rawBytes[0] === 0xff && rawBytes[1] === 0xd8 && exifOrient === 1;
+
+    let embeddedImg = null;
+    if (isStandardJpeg) {
+      try {
+        embeddedImg = await outDoc.embedJpg(rawBytes);
+      } catch (_) {
+        embeddedImg = null;
+      }
+    }
+    if (!embeddedImg) {
+      const normalizedJpg = await normalizeImageToJpegBytes(img, natW, natH, 0.94);
+      embeddedImg = await outDoc.embedJpg(normalizedJpg);
+    }
+
+    const pdfPageOut = outDoc.addPage([pageW, pageH]);
+    pdfPageOut.drawImage(embeddedImg, { x: 0, y: 0, width: pageW, height: pageH });
+    const pdfBytes = await outDoc.save();
+    const pdfDoc = await openPdfJsDocument(pdfBytes, filename);
+
+    if (!historyPushed) {
+      pushHistory();
+      historyPushed = true;
+    }
+
+    const sourceId = createId('src');
+    const color = nextSourceColor();
+    pdfJsDocCache.set(sourceId, pdfDoc);
+
+    state.sources[sourceId] = {
+      id: sourceId,
+      name: filename,
+      color,
+      bytes: pdfBytes,
+      pageCount: 1,
+    };
+    state.sourceOrder.push(sourceId);
+
+    const pageObj = {
+      id: createId('page'),
+      sourceId,
+      sourcePageIndex: 0,
+      intrinsicRotation: 0,
+      baseWidth: pageW,
+      baseHeight: pageH,
+      rotation: 0,
+      baseVisible: true,
+      groups: {},
+      layers: [],
+    };
+    state.pages.push(pageObj);
+    addedPagesCount += 1;
+
+    if (!state.selectedPageId) {
+      state.selectedPageId = pageObj.id;
+      state.selectedPageIds = [pageObj.id];
+      state.lastClickedPageIndex = state.pages.length - 1;
     }
   }
 
@@ -268,6 +446,86 @@ export async function renderBasePageToCanvas(page, canvas, scale = 1.0) {
 
   // Only swap into the visible canvas if this render is still the latest
   if (canvasRenderSeq.get(canvas) !== nextSeq) return;
+  canvas.width = pixelW;
+  canvas.height = pixelH;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(offCanvas, 0, 0);
+}
+
+/**
+ * Render a page's full current composite (Base PDF + ALL visible layers) onto a target <canvas>
+ * using offscreen double-buffering (used by Pages Sidebar thumbnails and Page Grid Organizer).
+ */
+export async function renderCompositePageToCanvas(page, canvas, scale = 0.3) {
+  const nextSeq = (canvasRenderSeq.get(canvas) || 0) + 1;
+  canvasRenderSeq.set(canvas, nextSeq);
+
+  const prevTask = activeRenderTasks.get(canvas);
+  if (prevTask) {
+    try {
+      prevTask.cancel();
+      await prevTask.promise.catch(() => {});
+    } catch (_) {
+      /* ignore */
+    }
+    if (activeRenderTasks.get(canvas) === prevTask) {
+      activeRenderTasks.delete(canvas);
+    }
+  }
+
+  if (canvasRenderSeq.get(canvas) !== nextSeq) return;
+
+  const { width, height } = getEffectivePageSize(page);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelW = Math.max(1, Math.round(width * scale * dpr));
+  const pixelH = Math.max(1, Math.round(height * scale * dpr));
+
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = pixelW;
+  offCanvas.height = pixelH;
+  const offCtx = offCanvas.getContext('2d');
+  offCtx.fillStyle = '#ffffff';
+  offCtx.fillRect(0, 0, pixelW, pixelH);
+
+  // 1. Render base PDF page if present and visible
+  if (page.sourceId && page.baseVisible !== false) {
+    const pdfDoc = await getPdfJsDoc(page.sourceId);
+    if (!pdfDoc || canvasRenderSeq.get(canvas) !== nextSeq) return;
+
+    const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
+    if (canvasRenderSeq.get(canvas) !== nextSeq) return;
+
+    const totalRotation = ((page.intrinsicRotation || 0) + (page.rotation || 0)) % 360;
+    const viewport = pdfPage.getViewport({ scale: scale * dpr, rotation: totalRotation });
+    const renderTask = pdfPage.render({ canvasContext: offCtx, viewport });
+    activeRenderTasks.set(canvas, renderTask);
+
+    try {
+      await renderTask.promise;
+    } catch (err) {
+      if (err && err.name === 'RenderingCancelledException') {
+        return;
+      }
+      throw err;
+    } finally {
+      if (activeRenderTasks.get(canvas) === renderTask) {
+        activeRenderTasks.delete(canvas);
+      }
+    }
+  }
+
+  if (canvasRenderSeq.get(canvas) !== nextSeq) return;
+
+  // 2. Composite all visible layers on top in exact z-order
+  if (Array.isArray(page.layers) && page.layers.length > 0) {
+    offCtx.save();
+    offCtx.scale(scale * dpr, scale * dpr);
+    await drawPageLayersToContext(page, offCtx);
+    offCtx.restore();
+  }
+
+  if (canvasRenderSeq.get(canvas) !== nextSeq) return;
+
   canvas.width = pixelW;
   canvas.height = pixelH;
   const ctx = canvas.getContext('2d');
@@ -577,6 +835,21 @@ export async function drawPageLayersToContext(page, ctx) {
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         ctx.fillText(line, drawX, y);
+        if (layer.underline && line.trim()) {
+          const tw = ctx.measureText(line).width;
+          let ux = drawX;
+          if (align === 'center') ux = drawX - tw / 2;
+          else if (align === 'right') ux = drawX - tw;
+          const uy = y + fontSize * 1.06;
+          ctx.save();
+          ctx.strokeStyle = layer.color || '#111827';
+          ctx.lineWidth = Math.max(1, fontSize * 0.065);
+          ctx.beginPath();
+          ctx.moveTo(ux, uy);
+          ctx.lineTo(ux + tw, uy);
+          ctx.stroke();
+          ctx.restore();
+        }
       });
     } else if (layer.type === 'draw') {
       const strokes = getDrawLayerStrokes(layer);
@@ -638,7 +911,88 @@ async function renderLayersOverlayPng(page, scale = 3) {
 }
 
 /**
+ * Compute axis-aligned bounding box of a (possibly rotated) layer in PDF bottom-left coordinates [llx, lly, urx, ury].
+ */
+function getLayerPdfLinkRect(layer, pageW, pageH) {
+  const x = Number(layer.x) || 0;
+  const y = Number(layer.y) || 0;
+  const w = Math.max(1, Number(layer.width) || 1);
+  const h = Math.max(1, Number(layer.height) || 1);
+  const deg = Number(layer.rotation) || 0;
+
+  let minX = x;
+  let maxX = x + w;
+  let minY = y;
+  let maxY = y + h;
+
+  if (deg) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const rad = (deg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const corners = [
+      [-w / 2, -h / 2],
+      [w / 2, -h / 2],
+      [w / 2, h / 2],
+      [-w / 2, h / 2],
+    ].map(([dx, dy]) => [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos]);
+    minX = Math.min(...corners.map((c) => c[0]));
+    maxX = Math.max(...corners.map((c) => c[0]));
+    minY = Math.min(...corners.map((c) => c[1]));
+    maxY = Math.max(...corners.map((c) => c[1]));
+  }
+
+  const llx = Math.max(0, Math.min(pageW, minX));
+  const urx = Math.max(0, Math.min(pageW, maxX));
+  const lly = Math.max(0, Math.min(pageH, pageH - maxY));
+  const ury = Math.max(0, Math.min(pageH, pageH - minY));
+  if (urx - llx < 1 || ury - lly < 1) return null;
+  return [llx, lly, urx, ury];
+}
+
+function attachPdfLinkAnnotations(outDoc, outPage, page, pageW, pageH) {
+  const { PDFName, PDFString, PDFArray } = window.PDFLib;
+  const linkedLayers = (page.layers || []).filter(
+    (l) =>
+      l &&
+      l.visible !== false &&
+      (l.type === 'text' || l.type === 'image' || SHAPE_TYPES.includes(l.type)) &&
+      Boolean(normalizeHyperlinkUrl(l.link))
+  );
+  if (!linkedLayers.length) return;
+
+  const ctx = outDoc.context;
+  let annots = outPage.node.lookup(PDFName.of('Annots'));
+  if (!(annots instanceof PDFArray)) {
+    annots = ctx.obj([]);
+    outPage.node.set(PDFName.of('Annots'), annots);
+  }
+
+  for (const layer of linkedLayers) {
+    const url = normalizeHyperlinkUrl(layer.link);
+    if (!url) continue;
+    const rect = getLayerPdfLinkRect(layer, pageW, pageH);
+    if (!rect) continue;
+
+    const annot = ctx.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: rect,
+      Border: [0, 0, 0],
+      A: {
+        Type: 'Action',
+        S: 'URI',
+        URI: PDFString.of(url),
+      },
+    });
+    annots.push(ctx.register(annot));
+  }
+}
+
+/**
  * Merge all (or selected) pages in state.pages and flatten each page's visible layers onto a clean output PDF.
+ * Also embeds standards-compliant clickable PDF Link Annotations (/Subtype /Link) for any layer with a hyperlink.
  */
 export async function exportMergedPdf({ dpiScale = 3, pageIds = null, onProgress } = {}) {
   const { PDFDocument, degrees } = window.PDFLib;
@@ -655,7 +1009,7 @@ export async function exportMergedPdf({ dpiScale = 3, pageIds = null, onProgress
   for (let i = 0; i < total; i++) {
     const page = targetPages[i];
     if (onProgress) {
-      onProgress(i / total, `กำลังประมวลผลหน้า ${i + 1} / ${total}...`);
+      onProgress(i / total, t('engine.processingPage', { cur: i + 1, total }));
     }
 
     const { width: pageW, height: pageH } = getEffectivePageSize(page);
@@ -698,15 +1052,140 @@ export async function exportMergedPdf({ dpiScale = 3, pageIds = null, onProgress
         height: pageH,
       });
     }
+
+    // 3. Embed clickable PDF URI Link Annotations for any visible text, image, or shape layer with a hyperlink
+    attachPdfLinkAnnotations(outDoc, outPage, page, pageW, pageH);
   }
 
   if (onProgress) {
-    onProgress(0.95, 'กำลังสร้างไฟล์ PDF...');
+    onProgress(0.95, t('engine.buildingPdf'));
   }
 
   const outBytes = await outDoc.save();
   if (onProgress) {
-    onProgress(1, 'เสร็จสมบูรณ์!');
+    onProgress(1, t('engine.done'));
   }
   return outBytes;
+}
+
+/**
+ * Render a single page (base PDF + all visible layers) to a JPEG Blob at the chosen scale & quality.
+ */
+export async function renderPageToJpgBlob(page, { scale = 2, quality = 0.92 } = {}) {
+  const { width: pageW, height: pageH } = getEffectivePageSize(page);
+  // Safety cap so gigantic pages never exceed browser canvas limits (4800px max edge / ~20MP)
+  const maxEdgeScale = 4800 / Math.max(1, pageW, pageH);
+  const effScale = Math.max(0.5, Math.min(scale, maxEdgeScale));
+
+  const pixelW = Math.max(1, Math.round(pageW * effScale));
+  const pixelH = Math.max(1, Math.round(pageH * effScale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = pixelW;
+  canvas.height = pixelH;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, pixelW, pixelH);
+
+  if (page.sourceId && page.baseVisible !== false) {
+    const pdfDoc = await getPdfJsDoc(page.sourceId);
+    if (pdfDoc) {
+      const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
+      const totalRotation = ((page.intrinsicRotation || 0) + (page.rotation || 0)) % 360;
+      const viewport = pdfPage.getViewport({ scale: effScale, rotation: totalRotation });
+      await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+    }
+  }
+
+  if (Array.isArray(page.layers) && page.layers.length > 0) {
+    ctx.save();
+    ctx.scale(effScale, effScale);
+    await drawPageLayersToContext(page, ctx);
+    ctx.restore();
+  }
+
+  const clampedQuality = Math.max(0.5, Math.min(1, Number(quality) || 0.92));
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', clampedQuality));
+  if (!blob) throw new Error('Failed to encode JPG image');
+  return blob;
+}
+
+/**
+ * Export all (or selected / custom-range) pages as JPG image(s).
+ * - 1 page -> returns `{ kind: 'single', blob, filename, count: 1 }`
+ * - 2+ pages & bundleZip=true -> returns `{ kind: 'zip', blob, filename, count }`
+ * - 2+ pages & bundleZip=false -> returns `{ kind: 'multiple', files: [{ blob, filename }], count }`
+ */
+export async function exportPagesAsJpg({
+  dpiScale = 2,
+  quality = 0.92,
+  pageIds = null,
+  bundleZip = true,
+  baseName = 'document',
+  onProgress,
+} = {}) {
+  let targetPages = state.pages;
+  if (Array.isArray(pageIds) && pageIds.length > 0) {
+    const pageById = new Map(state.pages.map((p) => [p.id, p]));
+    targetPages = pageIds.map((id) => pageById.get(id)).filter(Boolean);
+  }
+  const total = targetPages.length;
+  if (total === 0) throw new Error('No pages to export');
+
+  const cleanBase =
+    String(baseName || 'document')
+      .trim()
+      .replace(/\.(pdf|jpe?g|zip)$/i, '') || 'document';
+  const padDigits = Math.max(2, String(total).length);
+
+  if (total === 1) {
+    if (onProgress) onProgress(0.2, t('engine.processingPage', { cur: 1, total: 1 }));
+    const blob = await renderPageToJpgBlob(targetPages[0], { scale: dpiScale, quality });
+    if (onProgress) onProgress(1, t('engine.done'));
+    return {
+      kind: 'single',
+      blob,
+      filename: `${cleanBase}.jpg`,
+      count: 1,
+    };
+  }
+
+  const files = [];
+  for (let i = 0; i < total; i++) {
+    if (onProgress) {
+      onProgress((i / total) * 0.88, t('engine.processingPage', { cur: i + 1, total }));
+    }
+    const blob = await renderPageToJpgBlob(targetPages[i], { scale: dpiScale, quality });
+    const numStr = String(i + 1).padStart(padDigits, '0');
+    files.push({
+      blob,
+      filename: `${cleanBase}-page-${numStr}.jpg`,
+    });
+  }
+
+  if (bundleZip) {
+    if (onProgress) onProgress(0.92, t('engine.buildingZip'));
+    const entries = [];
+    for (const f of files) {
+      entries.push({
+        name: f.filename,
+        bytes: new Uint8Array(await f.blob.arrayBuffer()),
+      });
+    }
+    const zipBlob = buildZipBlob(entries);
+    if (onProgress) onProgress(1, t('engine.done'));
+    return {
+      kind: 'zip',
+      blob: zipBlob,
+      filename: `${cleanBase}.zip`,
+      count: total,
+    };
+  }
+
+  if (onProgress) onProgress(1, t('engine.done'));
+  return {
+    kind: 'multiple',
+    files,
+    count: total,
+  };
 }

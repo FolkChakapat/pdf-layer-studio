@@ -42,9 +42,10 @@ import {
   alignSelectedLayers,
   distributeSelectedLayers,
   recordRecentColor,
+  normalizeHyperlinkUrl,
   pushHistory,
 } from './state.js';
-import { renderBasePageToCanvas } from './pdfEngine.js';
+import { renderBasePageToCanvas, renderCompositePageToCanvas } from './pdfEngine.js';
 import {
   SHAPE_META,
   LINE_META,
@@ -55,6 +56,7 @@ import {
 } from './shapes.js';
 import { startEyedropper } from './eyedropper.js';
 import { openRemoveBgModal, openCropImageModal } from './imageTools.js';
+import { t, getShapeLabel, getLineLabel, getToolKeepLabel } from './i18n.js';
 
 const EYEDROPPER_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3-3a2.12 2.12 0 0 1 3 3l-3 3"/><path d="M12 6l6 6"/></svg>`;
 const TRASH_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
@@ -175,7 +177,7 @@ export function renderChrome() {
     pageSwitcher.classList.toggle('hidden', !hasPages);
     if (hasPages) {
       if (btnPageIndicator) {
-        btnPageIndicator.textContent = `หน้า ${selPageIdx + 1} / ${state.pages.length}`;
+        btnPageIndicator.textContent = t('switcher.pageOf', { cur: selPageIdx + 1, total: state.pages.length });
       }
       if (btnPagePrev) btnPagePrev.disabled = selPageIdx <= 0;
       if (btnPageNext) btnPageNext.disabled = selPageIdx < 0 || selPageIdx >= state.pages.length - 1;
@@ -220,7 +222,8 @@ export function renderChrome() {
   const shapeIconSlot = document.getElementById('shape-menu-icon');
   const isShapeActive = SHAPE_TYPES.includes(state.activeTool);
   if (shapesDropdown) shapesDropdown.classList.toggle('active', isShapeActive);
-  if (btnShapeUse) btnShapeUse.title = `ใช้รูปร่าง "${SHAPE_META[state.activeShapeTool]?.label || 'สี่เหลี่ยม'}" ทันที (R)`;
+  const activeShapeLabel = getShapeLabel(state.activeShapeTool || 'rect');
+  if (btnShapeUse) btnShapeUse.title = t('tool.shapeUseTitle', { name: activeShapeLabel });
   document.querySelectorAll('.shape-option[data-tool]').forEach((opt) => {
     const active = opt.dataset.tool === state.activeShapeTool;
     opt.classList.toggle('active', active);
@@ -230,7 +233,7 @@ export function renderChrome() {
     }
   });
   if (shapeLabel) {
-    shapeLabel.textContent = SHAPE_META[state.activeShapeTool]?.label || 'รูปร่าง';
+    shapeLabel.textContent = activeShapeLabel || t('tool.shape');
   }
 
   // Lines split button active state & label (left = use immediately, right caret = pick line/arrow)
@@ -240,7 +243,8 @@ export function renderChrome() {
   const lineIconSlot = document.getElementById('line-menu-icon');
   const isLineActive = LINE_TYPES.includes(state.activeTool);
   if (linesDropdown) linesDropdown.classList.toggle('active', isLineActive);
-  if (btnLineUse) btnLineUse.title = `ใช้ "${LINE_META[state.activeLineTool]?.label || 'ลูกศร'}" ทันที (L / A)`;
+  const activeLineLabel = getLineLabel(state.activeLineTool || 'curvedArrow');
+  if (btnLineUse) btnLineUse.title = t('tool.lineUseTitle', { name: activeLineLabel });
   document.querySelectorAll('.line-option[data-tool]').forEach((opt) => {
     const active = opt.dataset.tool === state.activeLineTool;
     opt.classList.toggle('active', active);
@@ -250,7 +254,7 @@ export function renderChrome() {
     }
   });
   if (lineLabel) {
-    lineLabel.textContent = LINE_META[state.activeLineTool]?.label || 'ลูกศร';
+    lineLabel.textContent = activeLineLabel || t('tool.line');
   }
 
   const isGeneralColorTool =
@@ -309,13 +313,13 @@ export function renderChrome() {
       const inp = document.getElementById('quick-general-color');
       let curHex = state.toolColors?.shapeStroke || '#4f46e5';
       if (state.activeTool === 'text') {
-        if (lbl) lbl.textContent = 'สีข้อความ:';
+        if (lbl) lbl.textContent = t('tool.colorText');
         curHex = state.toolColors?.text || '#111827';
       } else if (LINE_TYPES.includes(state.activeTool)) {
-        if (lbl) lbl.textContent = 'สีเส้น:';
+        if (lbl) lbl.textContent = t('tool.colorLine');
         curHex = state.toolColors?.line || '#1e293b';
       } else {
-        if (lbl) lbl.textContent = 'สีขอบรูปร่าง:';
+        if (lbl) lbl.textContent = t('tool.colorShapeStroke');
         curHex = state.toolColors?.shapeStroke || '#4f46e5';
       }
       if (inp && inp.value !== curHex) inp.value = curHex;
@@ -349,15 +353,15 @@ export function renderChrome() {
   const activeGroup = getToolKeepGroup(state.activeTool);
   if (activeGroup) {
     const keepActive = isToolKeepActive(state.activeTool);
-    const groupName = TOOL_KEEP_LABELS[activeGroup] || activeGroup;
+    const groupName = getToolKeepLabel(activeGroup);
     if (btnToolLock) {
       btnToolLock.classList.toggle('keep-active', keepActive);
       btnToolLock.title = keepActive
-        ? `${groupName}: ค้างเครื่องมือไว้หลังใช้งาน (คลิกเพื่อสลับเป็นสลับกลับอัตโนมัติ)`
-        : `${groupName}: สลับกลับไปเลือกอัตโนมัติหลังใช้งาน (คลิกเพื่อเปลี่ยนเป็นค้างเครื่องมือ)`;
+        ? t('tool.keepActiveTitle', { name: groupName })
+        : t('tool.autoResetTitle', { name: groupName });
     }
     if (toolLockLabel) {
-      toolLockLabel.textContent = keepActive ? 'ค้างเครื่องมือ' : 'สลับกลับอัตโนมัติ';
+      toolLockLabel.textContent = keepActive ? t('tool.keep') : t('tool.autoReset');
     }
     if (toolLockIcon) {
       toolLockIcon.innerHTML = keepActive
@@ -367,10 +371,10 @@ export function renderChrome() {
   } else {
     if (btnToolLock) {
       btnToolLock.classList.remove('keep-active');
-      btnToolLock.title = 'ตั้งค่าการค้างเครื่องมือแยกตามแต่ละเครื่องมือ';
+      btnToolLock.title = t('tool.keepSettingsTitle');
     }
     if (toolLockLabel) {
-      toolLockLabel.textContent = 'ตั้งค่าค้างเครื่องมือ';
+      toolLockLabel.textContent = t('tool.keepSettings');
     }
     if (toolLockIcon) {
       toolLockIcon.innerHTML =
@@ -385,39 +389,45 @@ export function renderChrome() {
   const pageIdx = page ? state.pages.findIndex((p) => p.id === page.id) : -1;
   if (statusPage) {
     if (!page) {
-      statusPage.textContent = 'ไม่มีหน้าเอกสาร';
+      statusPage.textContent = t('status.noPages');
     } else {
       const { width, height } = getEffectivePageSize(page);
       const srcName = page.sourceId && state.sources[page.sourceId]
         ? state.sources[page.sourceId].name
-        : (page.pageLabel || 'หน้าเปล่า A4');
-      const multiSuffix = state.selectedPageIds.length > 1 ? ` (เลือก ${state.selectedPageIds.length} หน้า)` : '';
-      statusPage.textContent = `หน้า ${pageIdx + 1}/${state.pages.length}${multiSuffix} • ${srcName} (${Math.round(width)}×${Math.round(height)} pt) • ${page.layers.length} layers`;
+        : (page.pageLabel || t('page.blankA4'));
+      const multiSuffix = state.selectedPageIds.length > 1
+        ? t('status.multiSuffix', { n: state.selectedPageIds.length })
+        : '';
+      statusPage.textContent = t('status.pageInfo', {
+        cur: pageIdx + 1,
+        total: state.pages.length,
+        multi: multiSuffix,
+        src: srcName,
+        w: Math.round(width),
+        h: Math.round(height),
+        layers: page.layers.length,
+      });
     }
   }
 
   if (statusTool) {
     let hint = '';
     if (state.pages.length === 0) {
-      hint = 'คลิก "เพิ่ม PDF" หรือ "ทดลอง Demo" เพื่อเริ่มต้น';
+      hint = t('status.emptyHint');
     } else if (state.activeTool === 'select') {
-      hint = 'ลากคลุมเพื่อเลือกหลายชิ้น • กด Space+ลาก เพื่อเลื่อนหน้า • ดับเบิลคลิกข้อความหรือรูปร่างเพื่อพิมพ์ • คลิกขวาเปิดเมนู';
+      hint = t('status.hintSelect');
     } else if (state.activeTool === 'text') {
-      hint = 'คลิกบนหน้าเอกสารเพื่อเพิ่มกล่องข้อความใหม่ (รองรับภาษาไทย)';
+      hint = t('status.hintText');
     } else if (SHAPE_TYPES.includes(state.activeTool)) {
-      hint = `ลากบนหน้าเอกสารเพื่อวาด ${SHAPE_META[state.activeTool]?.label || 'รูปร่าง'} (ดับเบิลคลิกภายหลังเพื่อพิมพ์ข้อความข้างในได้)`;
+      hint = t('status.hintShape', { shape: getShapeLabel(state.activeTool) });
     } else if (LINE_TYPES.includes(state.activeTool)) {
-      hint = 'ลากจากจุดยึดสีฟ้าบนรูปร่างหนึ่งไปยังอีกรูปร่างหนึ่งเพื่อเชื่อมเส้น/ลูกศรอัตโนมัติ (รองรับตรง/หักมุม 90°/โค้ง)';
+      hint = t('status.hintLine');
     } else if (state.activeTool === 'highlight') {
-      hint = state.highlightSettings.mode === 'pen'
-        ? 'โหมดปากกาไฮไลต์: ลากเส้นอิสระบนหน้าเอกสารเพื่อเน้นข้อความ (ปรับสีและขนาดหัวปากกาได้ด้านบน)'
-        : 'โหมดกรอบไฮไลต์: ลากกรอบสี่เหลี่ยมคลุมข้อความที่ต้องการเน้น (สลับเป็นโหมดปากกาได้ด้านบน)';
+      hint = state.highlightSettings.mode === 'pen' ? t('status.hintHlPen') : t('status.hintHlBox');
     } else if (state.activeTool === 'eraser') {
-      hint = state.eraserSettings.mode === 'partial'
-        ? 'ยางลบ (ลบเฉพาะจุด): ลากปาดเพื่อลบเฉพาะส่วนที่โดนบนเส้นปากกาหรือไฮไลต์'
-        : 'ยางลบ (ลบทั้งเส้น): ลากปาดโดนเส้นปากกาหรือไฮไลต์เพื่อลบทั้งเส้น (ไม่ลบข้อความ/รูปภาพ/รูปร่าง)';
+      hint = state.eraserSettings.mode === 'partial' ? t('status.hintEraserPartial') : t('status.hintEraserStroke');
     } else if (state.activeTool === 'draw') {
-      hint = 'ลากเมาส์บนหน้าเอกสารเพื่อวาดเส้นอิสระหรือเซ็นลายเซ็น';
+      hint = t('status.hintDraw');
     }
     statusTool.textContent = hint;
   }
@@ -427,15 +437,74 @@ export function renderChrome() {
 
 let draggedPageIds = [];
 
-// Lazy sequential thumbnail queue so large PDFs (40–200+ pages) never freeze or OOM
+// Lazy sequential composite thumbnail queue (Base PDF + ALL visible layers) so thumbnails always show the live page result
 const thumbQueue = [];
 let thumbQueueRunning = false;
 let thumbObserver = null;
+let thumbRefreshTimer = null;
+
+function hashStr(h, str) {
+  const s = String(str ?? '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Compute a deterministic fingerprint of a page's current visual output
+ * (base page + dimensions + rotation + every visible layer's geometry & styling).
+ */
+function computePageThumbKey(page) {
+  let h = 2166136261;
+  const layers = Array.isArray(page.layers) ? page.layers : [];
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l || l.visible === false) continue;
+    h = hashStr(
+      h,
+      `${i}|${l.id}|${l.type}|${Math.round((l.x || 0) * 10)},${Math.round((l.y || 0) * 10)},${Math.round((l.width || 0) * 10)},${Math.round((l.height || 0) * 10)}|${Math.round((l.rotation || 0) * 10)}|${Math.round((l.opacity ?? 1) * 100)}`
+    );
+    if (l.type === 'text') {
+      h = hashStr(h, `${l.text || ''}|${l.fontFamily}|${l.fontSize}|${l.fontWeight}|${l.fontStyle}|${l.underline ? 1 : 0}|${l.color}|${l.bgColor}|${l.align}|${l.vAlign}|${l.lineHeight}|${l.padding}`);
+    } else if (l.type === 'image') {
+      const src = l.src || '';
+      h = hashStr(h, `${l.borderRadius || 0}|${src.length}|${src.slice(0, 24)}|${src.slice(-24)}`);
+    } else if (l.type === 'line') {
+      h = hashStr(
+        h,
+        `${Math.round((l.x1 || 0) * 10)},${Math.round((l.y1 || 0) * 10)},${Math.round((l.x2 || 0) * 10)},${Math.round((l.y2 || 0) * 10)}|${l.route}|${l.curveStyle}|${l.curveOffset}|${l.cp1Offset?.dx},${l.cp1Offset?.dy}|${l.cp2Offset?.dx},${l.cp2Offset?.dy}|${l.arrowStart}|${l.arrowEnd}|${l.dash}|${l.stroke}|${l.strokeWidth}`
+      );
+    } else if (l.type === 'draw') {
+      const strokes = getDrawLayerStrokes(l);
+      h = hashStr(h, `dr:${strokes.length}`);
+      for (let s = 0; s < strokes.length; s++) {
+        const st = strokes[s];
+        const pts = st.points || [];
+        const first = pts[0];
+        const mid = pts[Math.floor(pts.length / 2)];
+        const last = pts[pts.length - 1];
+        h = hashStr(
+          h,
+          `${st.stroke}|${st.strokeWidth}|${pts.length}|${first ? `${Math.round(first.nx * 1000)},${Math.round(first.ny * 1000)}` : ''}|${mid ? `${Math.round(mid.nx * 1000)},${Math.round(mid.ny * 1000)}` : ''}|${last ? `${Math.round(last.nx * 1000)},${Math.round(last.ny * 1000)}` : ''}`
+        );
+      }
+    } else {
+      h = hashStr(
+        h,
+        `${l.fill}|${l.stroke}|${l.strokeWidth}|${l.borderRadius}|${l.label || ''}|${l.labelFontFamily}|${l.labelFontSize}|${l.labelFontWeight}|${l.labelColor}|${l.labelAlign}|${l.labelVAlign}`
+      );
+    }
+  }
+  return `${page.sourceId || 'blank'}:${page.sourcePageIndex}:${Math.round(page.baseWidth || 0)}x${Math.round(page.baseHeight || 0)}:${page.rotation || 0}:${page.baseVisible !== false ? 1 : 0}:${h.toString(36)}`;
+}
 
 function enqueueThumbRender(page, canvas, scale) {
-  if (canvas.dataset.rendered === '1' || canvas.dataset.queued === '1') return;
-  canvas.dataset.queued = '1';
-  thumbQueue.push({ page, canvas, scale });
+  const key = computePageThumbKey(page);
+  if (canvas.dataset.renderedKey === key || canvas.dataset.queuedKey === key) return;
+  canvas.dataset.queuedKey = key;
+  thumbQueue.push({ pageId: page.id, canvas, scale, key });
   if (!thumbQueueRunning) {
     drainThumbQueue();
   }
@@ -446,14 +515,65 @@ async function drainThumbQueue() {
   while (thumbQueue.length > 0) {
     const item = thumbQueue.shift();
     if (!item.canvas.isConnected) continue;
+    const latestPage = state.pages.find((p) => p.id === item.pageId);
+    if (!latestPage) continue;
+    const latestKey = computePageThumbKey(latestPage);
+    if (item.canvas.dataset.renderedKey === latestKey) {
+      item.canvas.dataset.queuedKey = '';
+      continue;
+    }
     try {
-      await renderBasePageToCanvas(item.page, item.canvas, item.scale);
+      await renderCompositePageToCanvas(latestPage, item.canvas, item.scale);
       item.canvas.dataset.rendered = '1';
+      item.canvas.dataset.renderedKey = latestKey;
+      item.canvas.dataset.renderKey = latestKey;
     } catch (_) {
       /* ignore cancelled/detached */
+    } finally {
+      if (item.canvas.dataset.queuedKey === item.key) {
+        item.canvas.dataset.queuedKey = '';
+      }
     }
   }
   thumbQueueRunning = false;
+}
+
+function refreshPageThumbnailsInPlace(pageId) {
+  if (!pageId) return;
+  const page = state.pages.find((p) => p.id === pageId);
+  if (!page) return;
+  const renderKey = computePageThumbKey(page);
+  const { width, height } = getEffectivePageSize(page);
+
+  // Update Left Sidebar thumbnail canvas in-place without rebuilding DOM
+  const sidebarCanvas = document.querySelector(`#pages-list .page-card[data-page-id="${pageId}"] canvas.page-thumb-canvas`);
+  if (sidebarCanvas && sidebarCanvas.dataset.renderedKey !== renderKey) {
+    const thumbScale = Math.min(180 / width, 155 / height);
+    sidebarCanvas.style.width = `${Math.round(width * thumbScale)}px`;
+    sidebarCanvas.style.height = `${Math.round(height * thumbScale)}px`;
+    sidebarCanvas.dataset.renderKey = renderKey;
+    enqueueThumbRender(page, sidebarCanvas, thumbScale);
+  }
+
+  // Update Page Grid thumbnail canvas in-place if Page Grid modal is open
+  const gridModal = document.getElementById('page-grid-modal');
+  if (gridModal && !gridModal.classList.contains('hidden')) {
+    const gridCanvas = document.querySelector(`#page-grid-body .grid-page-card[data-page-id="${pageId}"] canvas.grid-thumb-canvas`);
+    if (gridCanvas && gridCanvas.dataset.renderedKey !== renderKey) {
+      const scale = Math.min(240 / width, 200 / height);
+      gridCanvas.dataset.renderKey = renderKey;
+      enqueueThumbRender(page, gridCanvas, scale);
+    }
+  }
+}
+
+function scheduleActivePageThumbRefresh() {
+  clearTimeout(thumbRefreshTimer);
+  thumbRefreshTimer = setTimeout(() => {
+    if (state.selectedPageId) {
+      refreshPageThumbnailsInPlace(state.selectedPageId);
+    }
+  }, 180);
 }
 
 function getThumbObserver(rootEl) {
@@ -485,14 +605,14 @@ export function renderLeftSidebar() {
   const multiCount = document.getElementById('multi-page-count');
   const pagesList = document.getElementById('pages-list');
 
-  badge.textContent = `${state.pages.length} หน้า`;
+  badge.textContent = t('sidebar.pageCount', { n: state.pages.length });
 
   // Multi-page action bar
   if (multiBar && multiCount) {
     const selCount = state.selectedPageIds.length;
     multiBar.classList.toggle('hidden', selCount < 2);
     if (selCount >= 2) {
-      multiCount.textContent = `เลือก ${selCount} หน้า`;
+      multiCount.textContent = t('sidebar.multiSelected', { n: selCount });
     }
   }
 
@@ -508,7 +628,7 @@ export function renderLeftSidebar() {
     for (const src of usedSources) {
       const chip = document.createElement('div');
       chip.className = 'source-chip';
-      chip.title = `${src.name} (${src.pageCount} หน้า)`;
+      chip.title = `${src.name} (${t('sidebar.pageCount', { n: src.pageCount })})`;
       chip.innerHTML = `<span class="source-chip-dot" style="background:${src.color}"></span><span class="source-chip-name"></span>`;
       chip.querySelector('.source-chip-name').textContent = src.name;
       sourcesBar.appendChild(chip);
@@ -522,20 +642,20 @@ export function renderLeftSidebar() {
   if (state.pages.length === 0) {
     pagesList.innerHTML = `
       <div class="empty-sidebar-hint">
-        <p>ยังไม่มีหน้าเอกสาร</p>
-        <small>อัปโหลดไฟล์ PDF หลายไฟล์เพื่อรวม (Merge) หรือลากวางที่นี่</small>
+        <p>${t('sidebar.emptyTitle')}</p>
+        <small>${t('sidebar.emptyDesc')}</small>
       </div>
     `;
     return;
   }
 
-  // Reuse existing thumb canvases by page id + renderKey to avoid flicker
+  // Reuse existing thumb canvases by page id so updates double-buffer seamlessly with zero flicker
   const prevThumbMap = new Map();
   pagesList.querySelectorAll('.page-card').forEach((card) => {
     const pid = card.dataset.pageId;
     const canvas = card.querySelector('canvas.page-thumb-canvas');
     if (pid && canvas) {
-      prevThumbMap.set(pid, { canvas, key: canvas.dataset.renderKey || '' });
+      prevThumbMap.set(pid, { canvas, key: canvas.dataset.renderedKey || '' });
     }
   });
 
@@ -555,23 +675,30 @@ export function renderLeftSidebar() {
 
     const src = page.sourceId ? state.sources[page.sourceId] : null;
     const srcColor = src ? src.color : '#64748b';
-    const srcLabel = src ? src.name : (page.pageLabel || 'หน้าเปล่า A4');
+    const srcLabel = src ? src.name : (page.pageLabel || t('page.blankA4'));
 
     const thumbWrap = document.createElement('div');
     thumbWrap.className = 'page-thumb-wrap';
 
-    const renderKey = `${page.sourceId || 'blank'}:${page.sourcePageIndex}:${page.rotation}:${page.baseVisible}`;
+    const renderKey = computePageThumbKey(page);
+    const { width, height } = getEffectivePageSize(page);
+    const thumbScale = Math.min(180 / width, 155 / height);
     const cached = prevThumbMap.get(page.id);
     let thumbCanvas;
-    if (cached && cached.key === renderKey && cached.canvas.dataset.rendered === '1') {
+    if (cached && cached.canvas) {
       thumbCanvas = cached.canvas;
+      thumbCanvas.style.width = `${Math.round(width * thumbScale)}px`;
+      thumbCanvas.style.height = `${Math.round(height * thumbScale)}px`;
+      if (cached.key !== renderKey) {
+        thumbCanvas.dataset.renderKey = renderKey;
+        thumbCanvas.dataset.queuedKey = '';
+        observer.observe(thumbCanvas);
+      }
     } else {
       thumbCanvas = document.createElement('canvas');
       thumbCanvas.className = 'page-thumb-canvas';
       thumbCanvas.dataset.renderKey = renderKey;
       thumbCanvas.dataset.pageId = page.id;
-      const { width, height } = getEffectivePageSize(page);
-      const thumbScale = Math.min(180 / width, 155 / height);
       thumbCanvas.style.width = `${Math.round(width * thumbScale)}px`;
       thumbCanvas.style.height = `${Math.round(height * thumbScale)}px`;
       observer.observe(thumbCanvas);
@@ -589,7 +716,7 @@ export function renderLeftSidebar() {
       const pill = document.createElement('span');
       pill.className = 'page-layer-pill';
       pill.textContent = `${page.layers.length} L`;
-      pill.title = `${page.layers.length} Layers บนหน้านี้`;
+      pill.title = t('page.layersOnPage', { n: page.layers.length });
       thumbWrap.appendChild(pill);
     }
 
@@ -616,7 +743,7 @@ export function renderLeftSidebar() {
 
       const btnMovePrev = document.createElement('button');
       btnMovePrev.className = 'btn-icon-sm';
-      btnMovePrev.title = 'ย้ายหน้าขึ้น';
+      btnMovePrev.title = t('page.moveUp');
       btnMovePrev.textContent = '↑';
       btnMovePrev.disabled = index === 0;
       btnMovePrev.addEventListener('click', (e) => {
@@ -626,7 +753,7 @@ export function renderLeftSidebar() {
 
       const btnMoveNext = document.createElement('button');
       btnMoveNext.className = 'btn-icon-sm';
-      btnMoveNext.title = 'ย้ายหน้าลง';
+      btnMoveNext.title = t('page.moveDown');
       btnMoveNext.textContent = '↓';
       btnMoveNext.disabled = index === state.pages.length - 1;
       btnMoveNext.addEventListener('click', (e) => {
@@ -640,7 +767,7 @@ export function renderLeftSidebar() {
 
     const btnRot = document.createElement('button');
     btnRot.className = 'btn-icon-sm';
-    btnRot.title = 'หมุนหน้า 90°';
+    btnRot.title = t('page.rotate90');
     btnRot.textContent = '↻';
     btnRot.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -649,7 +776,7 @@ export function renderLeftSidebar() {
 
     const btnDup = document.createElement('button');
     btnDup.className = 'btn-icon-sm';
-    btnDup.title = 'คัดลอกหน้านี้';
+    btnDup.title = t('page.duplicate');
     btnDup.textContent = '⧉';
     btnDup.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -658,7 +785,7 @@ export function renderLeftSidebar() {
 
     const btnDel = document.createElement('button');
     btnDel.className = 'btn-icon-sm danger';
-    btnDel.title = 'ลบหน้านี้';
+    btnDel.title = t('page.delete');
     btnDel.textContent = '✕';
     btnDel.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -916,8 +1043,15 @@ function buildLayerContentEl(layer, zoom) {
     const outer = document.createElement('div');
     outer.className = 'layer-text-content';
     const vAlign = layer.vAlign || 'top';
-    outer.style.justifyContent =
-      vAlign === 'middle' ? 'center' : vAlign === 'bottom' ? 'flex-end' : 'flex-start';
+    if (vAlign === 'middle') {
+      outer.style.justifyContent = 'center';
+      outer.style.justifyContent = 'safe center';
+    } else if (vAlign === 'bottom') {
+      outer.style.justifyContent = 'flex-end';
+      outer.style.justifyContent = 'safe flex-end';
+    } else {
+      outer.style.justifyContent = 'flex-start';
+    }
     outer.style.backgroundColor = layer.bgColor && layer.bgColor !== 'transparent' ? layer.bgColor : 'transparent';
     outer.style.padding = `${(layer.padding ?? 6) * zoom}px`;
     outer.style.borderRadius = `${4 * zoom}px`;
@@ -929,6 +1063,7 @@ function buildLayerContentEl(layer, zoom) {
     inner.style.fontSize = `${(layer.fontSize || DEFAULT_FONT_SIZE) * zoom}px`;
     inner.style.fontWeight = layer.fontWeight || '400';
     inner.style.fontStyle = layer.fontStyle || 'normal';
+    inner.style.textDecoration = layer.underline ? 'underline' : 'none';
     inner.style.color = layer.color || '#111827';
     inner.style.textAlign = layer.align || 'left';
     inner.style.lineHeight = String(layer.lineHeight || 1.35);
@@ -1169,6 +1304,24 @@ export function renderStage() {
       updateConnectorNodeSvg(node, layer, zoom);
     }
 
+    const linkUrl =
+      (layer.type === 'text' || layer.type === 'image' || SHAPE_TYPES.includes(layer.type))
+        ? normalizeHyperlinkUrl(layer.link)
+        : '';
+    if (linkUrl && layer.visible !== false) {
+      node.classList.add('has-hyperlink');
+      const linkBadge = document.createElement('a');
+      linkBadge.className = 'layer-link-badge';
+      linkBadge.href = linkUrl;
+      linkBadge.target = '_blank';
+      linkBadge.rel = 'noopener noreferrer';
+      linkBadge.title = t('stage.openLinkTitle', { url: linkUrl });
+      linkBadge.textContent = '🔗';
+      linkBadge.addEventListener('pointerdown', (e) => e.stopPropagation());
+      linkBadge.addEventListener('click', (e) => e.stopPropagation());
+      node.appendChild(linkBadge);
+    }
+
     if (isPrimary && !layer.locked && layer.visible !== false) {
       node.appendChild(buildSelectionHandles(layer, zoom));
     }
@@ -1204,8 +1357,17 @@ function createLayerRowElement(page, layer, idx, selectedIdSet, inGroup = false)
   const nameSpan = document.createElement('span');
   nameSpan.className = 'layer-name';
   nameSpan.textContent = layer.name || 'Layer';
-  nameSpan.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ • Ctrl+คลิกเพื่อเลือกหลาย Layer';
+  nameSpan.title = t('layers.renameHint');
   nameWrap.appendChild(nameSpan);
+
+  const rowLinkUrl = normalizeHyperlinkUrl(layer.link);
+  if (rowLinkUrl) {
+    const linkIcon = document.createElement('span');
+    linkIcon.className = 'layer-row-link-icon';
+    linkIcon.textContent = '🔗';
+    linkIcon.title = rowLinkUrl;
+    nameWrap.appendChild(linkIcon);
+  }
 
   nameSpan.addEventListener('dblclick', (e) => {
     e.stopPropagation();
@@ -1238,7 +1400,7 @@ function createLayerRowElement(page, layer, idx, selectedIdSet, inGroup = false)
 
   const btnLock = document.createElement('button');
   btnLock.className = `layer-toggle-btn${layer.locked ? ' active' : ''}`;
-  btnLock.title = layer.locked ? 'ปลดล็อก Layer' : 'ล็อก Layer';
+  btnLock.title = layer.locked ? t('layers.unlock') : t('layers.lock');
   btnLock.textContent = layer.locked ? '🔒' : '🔓';
   btnLock.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1247,7 +1409,7 @@ function createLayerRowElement(page, layer, idx, selectedIdSet, inGroup = false)
 
   const btnVis = document.createElement('button');
   btnVis.className = 'layer-toggle-btn';
-  btnVis.title = layer.visible === false ? 'แสดง Layer' : 'ซ่อน Layer';
+  btnVis.title = layer.visible === false ? t('layers.show') : t('layers.hide');
   btnVis.textContent = layer.visible === false ? '🚫' : '👁';
   btnVis.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1256,7 +1418,7 @@ function createLayerRowElement(page, layer, idx, selectedIdSet, inGroup = false)
 
   const btnRowDel = document.createElement('button');
   btnRowDel.className = 'layer-toggle-btn danger';
-  btnRowDel.title = layer.locked ? 'ปลดล็อกก่อนเพื่อลบ Layer นี้' : 'ลบ Layer นี้';
+  btnRowDel.title = layer.locked ? t('layers.unlockToDelete') : t('layers.deleteThis');
   btnRowDel.disabled = Boolean(layer.locked);
   btnRowDel.innerHTML = TRASH_ICON_SVG;
   btnRowDel.addEventListener('click', (e) => {
@@ -1345,8 +1507,8 @@ export function renderLayersPanel() {
     btnGroup.disabled = btnUngroup.disabled = btnUp.disabled = btnDown.disabled = btnDel.disabled = true;
     list.innerHTML = `
       <div class="empty-sidebar-hint">
-        <p>ยังไม่มีหน้าเอกสาร</p>
-        <small>เลือกหรือเพิ่มหน้า PDF เพื่อจัดการ Layer</small>
+        <p>${t('layers.emptyPageTitle')}</p>
+        <small>${t('layers.emptyPageDesc')}</small>
       </div>
     `;
     return;
@@ -1402,7 +1564,7 @@ export function renderLayersPanel() {
       const chev = document.createElement('button');
       chev.className = 'group-chevron';
       chev.textContent = grp.collapsed ? '▸' : '▾';
-      chev.title = grp.collapsed ? 'ขยายกลุ่ม' : 'ยุบกลุ่ม';
+      chev.title = grp.collapsed ? t('layers.groupExpand') : t('layers.groupCollapse');
       chev.addEventListener('click', (e) => {
         e.stopPropagation();
         toggleGroupCollapsed(page.id, gid);
@@ -1417,7 +1579,7 @@ export function renderLayersPanel() {
       const nameSpan = document.createElement('span');
       nameSpan.className = 'layer-name';
       nameSpan.textContent = `${grp.name} (${members.length})`;
-      nameSpan.title = 'ลากเพื่อย้ายลำดับทั้งกลุ่ม • ดับเบิลคลิกเพื่อเปลี่ยนชื่อกลุ่ม';
+      nameSpan.title = t('layers.groupHint');
       nameWrap.appendChild(nameSpan);
 
       nameSpan.addEventListener('dblclick', (e) => {
@@ -1447,7 +1609,7 @@ export function renderLayersPanel() {
 
       const btnUngrp = document.createElement('button');
       btnUngrp.className = 'layer-toggle-btn';
-      btnUngrp.title = 'แยกกลุ่ม (Ungroup)';
+      btnUngrp.title = t('layers.ungroup');
       btnUngrp.textContent = '⊞';
       btnUngrp.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1456,7 +1618,7 @@ export function renderLayersPanel() {
 
       const btnLock = document.createElement('button');
       btnLock.className = `layer-toggle-btn${allLocked ? ' active' : ''}`;
-      btnLock.title = allLocked ? 'ปลดล็อกทั้งกลุ่ม' : 'ล็อกทั้งกลุ่ม';
+      btnLock.title = allLocked ? t('layers.unlockGroup') : t('layers.lockGroup');
       btnLock.textContent = allLocked ? '🔒' : '🔓';
       btnLock.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1465,7 +1627,7 @@ export function renderLayersPanel() {
 
       const btnVis = document.createElement('button');
       btnVis.className = 'layer-toggle-btn';
-      btnVis.title = allHidden ? 'แสดงทั้งกลุ่ม' : 'ซ่อนทั้งกลุ่ม';
+      btnVis.title = allHidden ? t('layers.showGroup') : t('layers.hideGroup');
       btnVis.textContent = allHidden ? '🚫' : '👁';
       btnVis.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1547,12 +1709,12 @@ export function renderLayersPanel() {
   baseRow.className = `layer-row base-layer${page.baseVisible === false ? ' is-hidden' : ''}`;
   const srcName = page.sourceId && state.sources[page.sourceId]
     ? state.sources[page.sourceId].name
-    : (page.pageLabel || 'พื้นหลังหน้าเปล่า A4');
+    : (page.pageLabel || t('page.blankBase'));
   baseRow.innerHTML = `
     <span class="layer-type-icon">📄</span>
     <div class="layer-name-wrap"><span class="layer-name"></span></div>
     <div class="layer-row-actions">
-      <button class="layer-toggle-btn" title="ซ่อน/แสดงพื้นหลัง PDF ต้นฉบับ">${page.baseVisible === false ? '🚫' : '👁'}</button>
+      <button class="layer-toggle-btn" title="${t('layers.toggleBase')}">${page.baseVisible === false ? '🚫' : '👁'}</button>
     </div>
   `;
   baseRow.querySelector('.layer-name').textContent = `Base: ${srcName}`;
@@ -1630,28 +1792,28 @@ export function renderPropertiesPanel(forceRebuild = false) {
   lastPropsSignature = sig;
 
   if (!page || !layer) {
-    titleEl.textContent = 'คุณสมบัติ (Properties)';
+    titleEl.textContent = t('props.title');
     const modKeyLabel = /Mac|iPod|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl';
     panel.innerHTML = `
       <div class="empty-sidebar-hint">
-        <p>${page ? 'เลือก Layer เพื่อปรับแต่ง' : 'ยังไม่ได้เลือกหน้าเอกสาร'}</p>
-        <small>คลิกที่ข้อความ รูปภาพ รูปร่าง หรือลูกศรบนหน้าเอกสาร • กด ${modKeyLabel}+คลิก เพื่อเลือกหลาย Layer และรวมกลุ่ม (${modKeyLabel}+G)</small>
+        <p>${page ? t('props.emptySelect') : t('props.emptyNoPage')}</p>
+        <small>${t('props.emptyHint', { mod: modKeyLabel })}</small>
       </div>
     `;
     return;
   }
 
   const typeTitles = {
-    text: 'คุณสมบัติข้อความ (Text)',
-    image: 'คุณสมบัติรูปภาพ (Image)',
-    highlight: 'คุณสมบัติไฮไลต์ (Highlight)',
-    draw: 'คุณสมบัติเส้นวาด (Draw)',
-    line: 'คุณสมบัติเส้น / ลูกศร',
+    text: t('props.textTitle'),
+    image: t('props.imageTitle'),
+    highlight: t('props.highlightTitle'),
+    draw: t('props.drawTitle'),
+    line: t('props.lineTitle'),
   };
   titleEl.textContent =
     selLayers.length >= 2
-      ? `แก้ไขพร้อมกัน (${selLayers.length} Layers)`
-      : (typeTitles[layer.type] || `คุณสมบัติ${SHAPE_META[layer.type]?.label || 'รูปร่าง'}`);
+      ? t('props.multiTitle', { n: selLayers.length })
+      : (typeTitles[layer.type] || t('props.shapeTitle', { shape: getShapeLabel(layer.type) }));
 
   panel.innerHTML = '';
 
@@ -1722,8 +1884,13 @@ export function renderPropertiesPanel(forceRebuild = false) {
       if (target.type === 'text') return { [labelToTextMap[key]]: value };
       return null;
     }
-    if (['fontStyle', 'bgColor', 'lineHeight', 'padding'].includes(key)) {
+    if (['fontStyle', 'underline', 'bgColor', 'lineHeight', 'padding'].includes(key)) {
       return target.type === 'text' ? { [key]: value } : null;
+    }
+    if (key === 'link') {
+      return (target.type === 'text' || target.type === 'image' || SHAPE_TYPES.includes(target.type))
+        ? { link: value }
+        : null;
     }
     if (['route', 'curveStyle', 'curveOffset', 'arrowStart', 'arrowEnd', 'dash'].includes(key)) {
       return target.type === 'line' ? { [key]: value } : null;
@@ -1777,7 +1944,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
     const row = document.createElement('div');
     row.className = 'prop-field';
     const lbl = document.createElement('label');
-    lbl.textContent = 'สีที่ใช้ล่าสุด';
+    lbl.textContent = t('props.recentColors');
     const wrap = document.createElement('div');
     wrap.className = 'recent-colors-row';
     for (const hex of state.recentColors) {
@@ -1801,39 +1968,40 @@ export function renderPropertiesPanel(forceRebuild = false) {
     const canDistribute = selLayers.filter((l) => !l.locked && l.type !== 'line').length >= 3;
     const multiInfo = document.createElement('div');
     multiInfo.className = 'prop-group';
+    const modPrefix = /Mac|iPod|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl+';
     multiInfo.innerHTML = `
-      <div class="prop-group-title">เลือกอยู่ ${selLayers.length} Layers — จัดแนว &amp; กลุ่ม</div>
+      <div class="prop-group-title">${t('props.multiAlignTitle', { n: selLayers.length })}</div>
       <div class="align-toolbar">
-        <button type="button" class="seg-btn" data-align-multi="left" title="จัดชิดซ้าย">
+        <button type="button" class="seg-btn" data-align-multi="left" title="${t('props.alignLeft')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="3" x2="4" y2="21"/><rect x="8" y="6" width="12" height="4" rx="1"/><rect x="8" y="14" width="8" height="4" rx="1"/></svg>
         </button>
-        <button type="button" class="seg-btn" data-align-multi="center" title="จัดกึ่งกลางแนวนอน">
+        <button type="button" class="seg-btn" data-align-multi="center" title="${t('props.alignCenter')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="3" x2="12" y2="21"/><rect x="5" y="6" width="14" height="4" rx="1"/><rect x="7" y="14" width="10" height="4" rx="1"/></svg>
         </button>
-        <button type="button" class="seg-btn" data-align-multi="right" title="จัดชิดขวา">
+        <button type="button" class="seg-btn" data-align-multi="right" title="${t('props.alignRight')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="20" y1="3" x2="20" y2="21"/><rect x="4" y="6" width="12" height="4" rx="1"/><rect x="8" y="14" width="8" height="4" rx="1"/></svg>
         </button>
-        <button type="button" class="seg-btn" data-dist-multi="h" title="กระจายระยะแนวนอนเท่ากัน (ต้องเลือก 3+ ชิ้น)" ${canDistribute ? '' : 'disabled'}>
+        <button type="button" class="seg-btn" data-dist-multi="h" title="${t('props.distH')}" ${canDistribute ? '' : 'disabled'}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="4" x2="4" y2="20"/><line x1="20" y1="4" x2="20" y2="20"/><rect x="9" y="7" width="6" height="10" rx="1"/></svg>
         </button>
-        <button type="button" class="seg-btn" data-align-multi="top" title="จัดชิดบน">
+        <button type="button" class="seg-btn" data-align-multi="top" title="${t('props.alignTop')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="4" x2="21" y2="4"/><rect x="6" y="8" width="4" height="12" rx="1"/><rect x="14" y="8" width="4" height="8" rx="1"/></svg>
         </button>
-        <button type="button" class="seg-btn" data-align-multi="middle" title="จัดกึ่งกลางแนวตั้ง">
+        <button type="button" class="seg-btn" data-align-multi="middle" title="${t('props.alignMiddle')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="7" width="4" height="10" rx="1"/></svg>
         </button>
-        <button type="button" class="seg-btn" data-align-multi="bottom" title="จัดชิดล่าง">
+        <button type="button" class="seg-btn" data-align-multi="bottom" title="${t('props.alignBottom')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="20" x2="21" y2="20"/><rect x="6" y="4" width="4" height="12" rx="1"/><rect x="14" y="8" width="4" height="8" rx="1"/></svg>
         </button>
-        <button type="button" class="seg-btn" data-dist-multi="v" title="กระจายระยะแนวตั้งเท่ากัน (ต้องเลือก 3+ ชิ้น)" ${canDistribute ? '' : 'disabled'}>
+        <button type="button" class="seg-btn" data-dist-multi="v" title="${t('props.distV')}" ${canDistribute ? '' : 'disabled'}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="4" x2="20" y2="4"/><line x1="4" y1="20" x2="20" y2="20"/><rect x="7" y="9" width="10" height="6" rx="1"/></svg>
         </button>
       </div>
       <div class="prop-row">
-        <button type="button" class="btn btn-secondary" id="prop-btn-group" style="flex:1">รวมกลุ่ม (${/Mac|iPod|iPhone|iPad/.test(navigator.platform || '') ? '⌘G' : 'Ctrl+G'})</button>
-        <button type="button" class="btn btn-ghost" id="prop-btn-ungroup" style="flex:1">แยกกลุ่ม</button>
+        <button type="button" class="btn btn-secondary" id="prop-btn-group" style="flex:1">${t('props.groupBtn', { mod: modPrefix })}</button>
+        <button type="button" class="btn btn-ghost" id="prop-btn-ungroup" style="flex:1">${t('props.ungroupBtn')}</button>
       </div>
-      <small style="color:var(--text-muted);font-size:11px">ปรับสี ฟอนต์ ขนาด ความโปร่งใส ด้านล่างเพื่อแก้ไขพร้อมกันทุกชิ้นที่เลือก</small>
+      <small style="color:var(--text-muted);font-size:11px">${t('props.multiBatchHint')}</small>
     `;
     multiInfo.querySelectorAll('[data-align-multi]').forEach((b) => {
       b.addEventListener('click', () => alignSelectedLayers(page.id, b.dataset.alignMulti));
@@ -1854,105 +2022,105 @@ export function renderPropertiesPanel(forceRebuild = false) {
   if (layer.type === 'line') {
     const lineGroup = document.createElement('div');
     lineGroup.className = 'prop-group';
-    const startBoundTxt = layer.startBind ? `เชื่อมอยู่ (${layer.startBind.anchor})` : 'อิสระ';
-    const endBoundTxt = layer.endBind ? `เชื่อมอยู่ (${layer.endBind.anchor})` : 'อิสระ';
+    const startBoundTxt = layer.startBind ? t('props.anchorBound', { anchor: layer.startBind.anchor }) : t('props.anchorFree');
+    const endBoundTxt = layer.endBind ? t('props.anchorBound', { anchor: layer.endBind.anchor }) : t('props.anchorFree');
 
     const curRoute = layer.route || 'straight';
     const curCurveStyle = layer.curveStyle || 'free';
     const curCurvePct = Math.round((typeof layer.curveOffset === 'number' ? layer.curveOffset : 0.25) * 100);
 
     lineGroup.innerHTML = `
-      <div class="prop-group-title">รูปแบบเส้นและหัวลูกศร</div>
+      <div class="prop-group-title">${t('props.lineSection')}</div>
       <div class="prop-field">
-        <label>แนวเส้นเชื่อม</label>
+        <label>${t('props.lineRoute')}</label>
         <div class="seg-group">
-          <button type="button" class="seg-btn${curRoute === 'straight' ? ' active' : ''}" data-route="straight" title="เส้นตรง">ตรง</button>
-          <button type="button" class="seg-btn${curRoute === 'elbow' ? ' active' : ''}" data-route="elbow" title="เส้นหักมุม 90°">หักมุม 90°</button>
-          <button type="button" class="seg-btn${curRoute === 'curved' ? ' active' : ''}" data-route="curved" title="เส้นโค้ง">โค้ง</button>
+          <button type="button" class="seg-btn${curRoute === 'straight' ? ' active' : ''}" data-route="straight">${t('props.routeStraight')}</button>
+          <button type="button" class="seg-btn${curRoute === 'elbow' ? ' active' : ''}" data-route="elbow">${t('props.routeElbow')}</button>
+          <button type="button" class="seg-btn${curRoute === 'curved' ? ' active' : ''}" data-route="curved">${t('props.routeCurved')}</button>
         </div>
       </div>
       ${
         curRoute === 'curved'
           ? `<div class="prop-field">
-              <label>ลักษณะความโค้ง</label>
+              <label>${t('props.curveStyle')}</label>
               <div class="seg-group">
-                <button type="button" class="seg-btn${curCurveStyle === 'free' ? ' active' : ''}" data-curve-style="free" title="โค้งอิสระ (โค้งตัว S / ลากจุดควบคุม 2 จุดได้อย่างอิสระ)">โค้งอิสระ</button>
-                <button type="button" class="seg-btn${curCurveStyle === 'arch' ? ' active' : ''}" data-curve-style="arch" title="โค้งมนสมมาตร (ปรับทิศทางและระดับความโค้ง)">โค้งมน</button>
+                <button type="button" class="seg-btn${curCurveStyle === 'free' ? ' active' : ''}" data-curve-style="free">${t('props.curveFree')}</button>
+                <button type="button" class="seg-btn${curCurveStyle === 'arch' ? ' active' : ''}" data-curve-style="arch">${t('props.curveArch')}</button>
               </div>
             </div>
             ${
               curCurveStyle === 'arch'
                 ? `<div class="prop-field">
-                    <label>ทิศทางและความโค้ง: <span id="prop-curve-val">${curCurvePct > 0 ? `+${curCurvePct}` : curCurvePct}%</span></label>
+                    <label>${t('props.curveDir')}: <span id="prop-curve-val">${curCurvePct > 0 ? `+${curCurvePct}` : curCurvePct}%</span></label>
                     <div class="prop-range-row">
                       <input type="range" min="-100" max="100" step="5" value="${Math.max(-100, Math.min(100, curCurvePct))}" data-prop="curveOffset" />
                     </div>
                     <div class="seg-group" style="margin-top:4px">
-                      <button type="button" class="seg-btn${curCurvePct < 0 ? ' active' : ''}" data-curve-preset="-0.3" title="โค้งไปอีกฝั่ง">โค้งอีกฝั่ง</button>
-                      <button type="button" class="seg-btn" data-curve-flip="true" title="สลับทิศทางโค้งกลับด้าน">สลับฝั่ง ⇄</button>
-                      <button type="button" class="seg-btn${curCurvePct > 0 ? ' active' : ''}" data-curve-preset="0.3" title="โค้งฝั่งเริ่มต้น">โค้งฝั่งนี้</button>
+                      <button type="button" class="seg-btn${curCurvePct < 0 ? ' active' : ''}" data-curve-preset="-0.3">${t('props.curveOther')}</button>
+                      <button type="button" class="seg-btn" data-curve-flip="true">${t('props.curveFlip')}</button>
+                      <button type="button" class="seg-btn${curCurvePct > 0 ? ' active' : ''}" data-curve-preset="0.3">${t('props.curveThis')}</button>
                     </div>
                   </div>`
                 : `<div class="prop-field">
                     <div class="seg-group">
-                      <button type="button" class="seg-btn" data-free-flip="true" title="สลับด้านโค้งกลับฝั่ง">สลับฝั่ง ⇄</button>
-                      <button type="button" class="seg-btn" data-free-reset="true" title="รีเซ็ตจุดดัดโค้งกลับค่าเริ่มต้น">รีเซ็ตโค้ง</button>
+                      <button type="button" class="seg-btn" data-free-flip="true">${t('props.curveFlip')}</button>
+                      <button type="button" class="seg-btn" data-free-reset="true">${t('props.curveReset')}</button>
                     </div>
-                    <small style="color:var(--text-muted);font-size:11px">ลากจุดข้าวหลามตัดสีส้ม (◆) 2 จุดบนหน้าเอกสารเพื่อดัดโค้งอิสระ</small>
+                    <small style="color:var(--text-muted);font-size:11px">${t('props.curveFreeHint')}</small>
                   </div>`
             }`
           : ''
       }
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>หัวลูกศรต้นทาง</label>
+          <label>${t('props.arrowStart')}</label>
           <div class="seg-group">
-            <button type="button" class="seg-btn${layer.arrowStart !== 'arrow' ? ' active' : ''}" data-astart="none" title="ไม่มีหัวลูกศร">—</button>
-            <button type="button" class="seg-btn${layer.arrowStart === 'arrow' ? ' active' : ''}" data-astart="arrow" title="มีหัวลูกศร">←</button>
+            <button type="button" class="seg-btn${layer.arrowStart !== 'arrow' ? ' active' : ''}" data-astart="none">—</button>
+            <button type="button" class="seg-btn${layer.arrowStart === 'arrow' ? ' active' : ''}" data-astart="arrow">←</button>
           </div>
         </div>
         <div class="prop-field">
-          <label>หัวลูกศรปลายทาง</label>
+          <label>${t('props.arrowEnd')}</label>
           <div class="seg-group">
-            <button type="button" class="seg-btn${layer.arrowEnd !== 'arrow' ? ' active' : ''}" data-aend="none" title="ไม่มีหัวลูกศร">—</button>
-            <button type="button" class="seg-btn${layer.arrowEnd === 'arrow' ? ' active' : ''}" data-aend="arrow" title="มีหัวลูกศร">→</button>
+            <button type="button" class="seg-btn${layer.arrowEnd !== 'arrow' ? ' active' : ''}" data-aend="none">—</button>
+            <button type="button" class="seg-btn${layer.arrowEnd === 'arrow' ? ' active' : ''}" data-aend="arrow">→</button>
           </div>
         </div>
       </div>
       <div class="prop-field">
-        <label>ลักษณะเส้น</label>
+        <label>${t('props.dashStyle')}</label>
         <div class="seg-group">
-          <button type="button" class="seg-btn${(layer.dash || 'solid') === 'solid' ? ' active' : ''}" data-dash="solid" title="เส้นทึบ">━━</button>
-          <button type="button" class="seg-btn${layer.dash === 'dashed' ? ' active' : ''}" data-dash="dashed" title="เส้นประ">╌╌</button>
-          <button type="button" class="seg-btn${layer.dash === 'dotted' ? ' active' : ''}" data-dash="dotted" title="เส้นจุด">••••</button>
+          <button type="button" class="seg-btn${(layer.dash || 'solid') === 'solid' ? ' active' : ''}" data-dash="solid">━━</button>
+          <button type="button" class="seg-btn${layer.dash === 'dashed' ? ' active' : ''}" data-dash="dashed">╌╌</button>
+          <button type="button" class="seg-btn${layer.dash === 'dotted' ? ' active' : ''}" data-dash="dotted">••••</button>
         </div>
       </div>
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>สีเส้น</label>
+          <label>${t('props.strokeColor')}</label>
           <div class="prop-color-wrap">
             <input type="color" data-prop="stroke" value="${layer.stroke || '#1e293b'}" />
             <span class="prop-color-hex">${layer.stroke || '#1e293b'}</span>
-            <button type="button" class="btn-eyedropper" data-eyedrop="stroke" title="ดูดสีจากหน้าเอกสาร">${EYEDROPPER_ICON_SVG}</button>
+            <button type="button" class="btn-eyedropper" data-eyedrop="stroke" title="${t('tool.eyedropperTitle')}">${EYEDROPPER_ICON_SVG}</button>
           </div>
         </div>
         <div class="prop-field">
-          <label>ความหนา (pt)</label>
+          <label>${t('props.thicknessPt')}</label>
           <input class="prop-input" type="number" min="1" max="20" step="0.5" data-prop="strokeWidth" value="${layer.strokeWidth || 2.5}" />
         </div>
       </div>
       <div class="prop-field">
-        <label>ความโปร่งใส: <span id="prop-opacity-val">${Math.round((layer.opacity ?? 1) * 100)}%</span></label>
+        <label>${t('props.opacity')}: <span id="prop-opacity-val">${Math.round((layer.opacity ?? 1) * 100)}%</span></label>
         <div class="prop-range-row">
           <input type="range" min="5" max="100" value="${Math.round((layer.opacity ?? 1) * 100)}" data-prop="opacity" />
         </div>
       </div>
-      <div class="prop-group-title" style="margin-top:4px">จุดเชื่อมโยง (Anchor Binding)</div>
+      <div class="prop-group-title" style="margin-top:4px">${t('props.anchorSection')}</div>
       <div class="prop-grid-2">
-        <div class="prop-field"><label>ต้นทาง: ${startBoundTxt}</label></div>
-        <div class="prop-field"><label>ปลายทาง: ${endBoundTxt}</label></div>
+        <div class="prop-field"><label>${t('props.anchorStart', { val: startBoundTxt })}</label></div>
+        <div class="prop-field"><label>${t('props.anchorEnd', { val: endBoundTxt })}</label></div>
       </div>
-      ${(layer.startBind || layer.endBind) ? '<button type="button" class="btn btn-ghost" id="btn-detach-binds">ยกเลิกการยึดติดกับรูปร่าง</button>' : ''}
+      ${(layer.startBind || layer.endBind) ? `<button type="button" class="btn btn-ghost" id="btn-detach-binds">${t('props.detachBinds')}</button>` : ''}
     `;
 
     lineGroup.querySelectorAll('[data-route]').forEach((b) => {
@@ -2118,20 +2286,20 @@ export function renderPropertiesPanel(forceRebuild = false) {
   const geomGroup = document.createElement('div');
   geomGroup.className = 'prop-group';
   geomGroup.innerHTML = `
-    <div class="prop-group-title">ตำแหน่ง &amp; ขนาด (pt)</div>
+    <div class="prop-group-title">${t('props.geomTitle')}</div>
     <div class="prop-grid-2">
       <div class="prop-field"><label>X</label><input class="prop-input" type="number" data-prop="x" value="${Math.round(layer.x)}" /></div>
       <div class="prop-field"><label>Y</label><input class="prop-input" type="number" data-prop="y" value="${Math.round(layer.y)}" /></div>
-      <div class="prop-field"><label>กว้าง (W)</label><input class="prop-input" type="number" min="8" data-prop="width" value="${Math.round(layer.width)}" /></div>
-      <div class="prop-field"><label>สูง (H)</label><input class="prop-input" type="number" min="8" data-prop="height" value="${Math.round(layer.height)}" /></div>
+      <div class="prop-field"><label>${t('props.width')}</label><input class="prop-input" type="number" min="8" data-prop="width" value="${Math.round(layer.width)}" /></div>
+      <div class="prop-field"><label>${t('props.height')}</label><input class="prop-input" type="number" min="8" data-prop="height" value="${Math.round(layer.height)}" /></div>
     </div>
     <div class="prop-grid-2">
       <div class="prop-field">
-        <label>หมุน (°)</label>
+        <label>${t('props.rotation')}</label>
         <input class="prop-input" type="number" min="-360" max="360" data-prop="rotation" value="${Math.round(layer.rotation || 0)}" />
       </div>
       <div class="prop-field">
-        <label>ความโปร่งใส: <span id="prop-opacity-val">${Math.round((layer.opacity ?? 1) * 100)}%</span></label>
+        <label>${t('props.opacity')}: <span id="prop-opacity-val">${Math.round((layer.opacity ?? 1) * 100)}%</span></label>
         <div class="prop-range-row">
           <input type="range" min="5" max="100" value="${Math.round((layer.opacity ?? 1) * 100)}" data-prop="opacity" />
         </div>
@@ -2165,6 +2333,58 @@ export function renderPropertiesPanel(forceRebuild = false) {
 
   panel.appendChild(geomGroup);
 
+  const buildHyperlinkGroup = (targetLayer) => {
+    const group = document.createElement('div');
+    group.className = 'prop-group';
+    const curRaw = targetLayer.link || '';
+    const curNorm = normalizeHyperlinkUrl(curRaw);
+    group.innerHTML = `
+      <div class="prop-group-title">🔗 ${t('props.linkSection')}</div>
+      <div class="prop-field">
+        <label>${t('props.linkUrl')}</label>
+        <div class="prop-link-row">
+          <input class="prop-input" type="url" data-prop="link" placeholder="${t('props.linkPlaceholder')}" autocomplete="off" />
+          <button type="button" class="btn-icon-sm" id="btn-prop-open-link" title="${t('props.linkOpenTitle')}" ${curNorm ? '' : 'disabled'}>↗</button>
+          <button type="button" class="btn-icon-sm danger" id="btn-prop-clear-link" title="${t('props.linkClearTitle')}" ${curRaw ? '' : 'disabled'}>✕</button>
+        </div>
+        <small style="color:var(--text-muted);font-size:11px">${t('props.linkHint')}</small>
+      </div>
+    `;
+    const urlInp = group.querySelector('[data-prop="link"]');
+    const btnOpen = group.querySelector('#btn-prop-open-link');
+    const btnClear = group.querySelector('#btn-prop-clear-link');
+    urlInp.value = curRaw;
+
+    const syncButtons = () => {
+      const val = urlInp.value.trim();
+      const norm = normalizeHyperlinkUrl(val);
+      btnOpen.disabled = !norm;
+      btnClear.disabled = !val;
+    };
+
+    urlInp.addEventListener('input', () => {
+      syncButtons();
+      bindProp('link', urlInp.value.trim(), false);
+    });
+    urlInp.addEventListener('change', () => {
+      const cleaned = urlInp.value.trim();
+      const norm = cleaned ? normalizeHyperlinkUrl(cleaned) : '';
+      urlInp.value = norm;
+      syncButtons();
+      bindProp('link', norm, true);
+    });
+    btnOpen.addEventListener('click', () => {
+      const norm = normalizeHyperlinkUrl(urlInp.value);
+      if (norm) window.open(norm, '_blank', 'noopener,noreferrer');
+    });
+    btnClear.addEventListener('click', () => {
+      urlInp.value = '';
+      syncButtons();
+      bindProp('link', '', true);
+    });
+    return group;
+  };
+
   // --- Type-specific groups ---
   if (layer.type === 'text') {
     const textGroup = document.createElement('div');
@@ -2178,47 +2398,48 @@ export function renderPropertiesPanel(forceRebuild = false) {
     const vAlign = layer.vAlign || 'top';
 
     textGroup.innerHTML = `
-      <div class="prop-group-title">เนื้อหาและรูปแบบตัวอักษร</div>
+      <div class="prop-group-title">${t('props.textSection')}</div>
       <div class="prop-field">
-        <label>ข้อความ (รองรับภาษาไทย)</label>
+        <label>${t('props.textLabel')}</label>
         <textarea class="prop-textarea" data-prop="text"></textarea>
       </div>
       <div class="prop-field">
-        <label>ฟอนต์</label>
+        <label>${t('props.font')}</label>
         <select class="prop-select" data-prop="fontFamily">${fontOptionsHtml}</select>
       </div>
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>ขนาดฟอนต์ (pt)</label>
+          <label>${t('props.fontSize')}</label>
           <input class="prop-input" type="number" min="6" max="200" data-prop="fontSize" value="${layer.fontSize || DEFAULT_FONT_SIZE}" />
         </div>
         <div class="prop-field">
-          <label>ระยะบรรทัด</label>
+          <label>${t('props.lineHeight')}</label>
           <input class="prop-input" type="number" step="0.05" min="0.9" max="3" data-prop="lineHeight" value="${layer.lineHeight || 1.35}" />
         </div>
       </div>
       <div class="prop-field">
-        <label>สไตล์ตัวอักษร</label>
+        <label>${t('props.fontStyle')}</label>
         <div class="seg-group">
-          <button type="button" class="seg-btn${layer.fontWeight === '700' ? ' active' : ''}" data-action="bold" title="ตัวหนา"><strong>B</strong></button>
-          <button type="button" class="seg-btn${layer.fontStyle === 'italic' ? ' active' : ''}" data-action="italic" title="ตัวเอียง"><em>I</em></button>
+          <button type="button" class="seg-btn${layer.fontWeight === '700' ? ' active' : ''}" data-action="bold" title="${t('props.bold')}"><strong>B</strong></button>
+          <button type="button" class="seg-btn${layer.fontStyle === 'italic' ? ' active' : ''}" data-action="italic" title="${t('props.italic')}"><em>I</em></button>
+          <button type="button" class="seg-btn${layer.underline ? ' active' : ''}" data-action="underline" title="${t('props.underline')}"><u>U</u></button>
         </div>
       </div>
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>แนวนอน</label>
+          <label>${t('props.hAlign')}</label>
           <div class="seg-group">
-            <button type="button" class="seg-btn${hAlign === 'left' ? ' active' : ''}" data-align="left" title="ชิดซ้าย">
+            <button type="button" class="seg-btn${hAlign === 'left' ? ' active' : ''}" data-align="left" title="${t('props.alignLeft')}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/>
               </svg>
             </button>
-            <button type="button" class="seg-btn${hAlign === 'center' ? ' active' : ''}" data-align="center" title="กึ่งกลางแนวนอน">
+            <button type="button" class="seg-btn${hAlign === 'center' ? ' active' : ''}" data-align="center" title="${t('props.alignCenter')}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
               </svg>
             </button>
-            <button type="button" class="seg-btn${hAlign === 'right' ? ' active' : ''}" data-align="right" title="ชิดขวา">
+            <button type="button" class="seg-btn${hAlign === 'right' ? ' active' : ''}" data-align="right" title="${t('props.alignRight')}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/>
               </svg>
@@ -2226,19 +2447,19 @@ export function renderPropertiesPanel(forceRebuild = false) {
           </div>
         </div>
         <div class="prop-field">
-          <label>แนวตั้ง</label>
+          <label>${t('props.vAlign')}</label>
           <div class="seg-group">
-            <button type="button" class="seg-btn${vAlign === 'top' ? ' active' : ''}" data-valign="top" title="ชิดบน">
+            <button type="button" class="seg-btn${vAlign === 'top' ? ' active' : ''}" data-valign="top" title="${t('props.alignTop')}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="4" y1="4" x2="20" y2="4"/><line x1="12" y1="8" x2="12" y2="20"/><polyline points="8 12 12 8 16 12"/>
               </svg>
             </button>
-            <button type="button" class="seg-btn${vAlign === 'middle' ? ' active' : ''}" data-valign="middle" title="กึ่งกลางแนวตั้ง">
+            <button type="button" class="seg-btn${vAlign === 'middle' ? ' active' : ''}" data-valign="middle" title="${t('props.alignMiddle')}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="4" y1="12" x2="20" y2="12"/><polyline points="9 6 12 9 15 6"/><polyline points="9 18 12 15 15 18"/>
               </svg>
             </button>
-            <button type="button" class="seg-btn${vAlign === 'bottom' ? ' active' : ''}" data-valign="bottom" title="ชิดล่าง">
+            <button type="button" class="seg-btn${vAlign === 'bottom' ? ' active' : ''}" data-valign="bottom" title="${t('props.alignBottom')}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="4" y1="20" x2="20" y2="20"/><line x1="12" y1="4" x2="12" y2="16"/><polyline points="8 12 12 16 16 12"/>
               </svg>
@@ -2248,19 +2469,19 @@ export function renderPropertiesPanel(forceRebuild = false) {
       </div>
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>สีตัวอักษร</label>
+          <label>${t('props.textColor')}</label>
           <div class="prop-color-wrap">
             <input type="color" data-prop="color" value="${layer.color || '#111827'}" />
             <span class="prop-color-hex">${layer.color || '#111827'}</span>
-            <button type="button" class="btn-eyedropper" data-eyedrop="color" title="ดูดสีจากหน้าเอกสาร">${EYEDROPPER_ICON_SVG}</button>
+            <button type="button" class="btn-eyedropper" data-eyedrop="color" title="${t('tool.eyedropperTitle')}">${EYEDROPPER_ICON_SVG}</button>
           </div>
         </div>
         <div class="prop-field">
-          <label>พื้นหลังกล่อง</label>
+          <label>${t('props.bgColor')}</label>
           <div class="prop-color-wrap">
-            <input type="checkbox" data-prop="hasBg" ${hasBg ? 'checked' : ''} title="เปิด/ปิดสีพื้นหลัง" />
+            <input type="checkbox" data-prop="hasBg" ${hasBg ? 'checked' : ''} title="${t('props.toggleBg')}" />
             <input type="color" data-prop="bgColor" value="${hasBg ? layer.bgColor : '#fef08a'}" ${hasBg ? '' : 'disabled'} />
-            <button type="button" class="btn-eyedropper" data-eyedrop="bgColor" title="ดูดสีพื้นหลังจากหน้าเอกสาร">${EYEDROPPER_ICON_SVG}</button>
+            <button type="button" class="btn-eyedropper" data-eyedrop="bgColor" title="${t('props.pickBgColor')}">${EYEDROPPER_ICON_SVG}</button>
           </div>
         </div>
       </div>
@@ -2268,7 +2489,10 @@ export function renderPropertiesPanel(forceRebuild = false) {
 
     const ta = textGroup.querySelector('[data-prop="text"]');
     ta.value = layer.text || '';
-    ta.addEventListener('input', () => bindProp('text', ta.value, false));
+    ta.addEventListener('input', () => {
+      bindProp('text', ta.value, false);
+      syncGeometryInputsLive(layer);
+    });
     ta.addEventListener('change', () => { historyRecordedForCurrentDrag = false; });
 
     textGroup.querySelector('[data-prop="fontFamily"]').addEventListener('change', (e) => {
@@ -2277,10 +2501,12 @@ export function renderPropertiesPanel(forceRebuild = false) {
     textGroup.querySelector('[data-prop="fontSize"]').addEventListener('input', (e) => {
       const v = Math.max(6, parseFloat(e.target.value) || 12);
       bindProp('fontSize', v, false);
+      syncGeometryInputsLive(layer);
     });
     textGroup.querySelector('[data-prop="lineHeight"]').addEventListener('input', (e) => {
       const v = Math.max(0.9, parseFloat(e.target.value) || 1.35);
       bindProp('lineHeight', v, false);
+      syncGeometryInputsLive(layer);
     });
 
     textGroup.querySelector('[data-action="bold"]').addEventListener('click', (e) => {
@@ -2292,6 +2518,11 @@ export function renderPropertiesPanel(forceRebuild = false) {
       const next = layer.fontStyle === 'italic' ? 'normal' : 'italic';
       e.currentTarget.classList.toggle('active', next === 'italic');
       bindProp('fontStyle', next, true);
+    });
+    textGroup.querySelector('[data-action="underline"]').addEventListener('click', (e) => {
+      const next = !layer.underline;
+      e.currentTarget.classList.toggle('active', next);
+      bindProp('underline', next, true);
     });
     textGroup.querySelectorAll('[data-align]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2363,26 +2594,27 @@ export function renderPropertiesPanel(forceRebuild = false) {
     if (textRecent) textGroup.appendChild(textRecent);
 
     panel.appendChild(textGroup);
+    panel.appendChild(buildHyperlinkGroup(layer));
   } else if (layer.type === 'image') {
     const imgGroup = document.createElement('div');
     imgGroup.className = 'prop-group';
     imgGroup.innerHTML = `
-      <div class="prop-group-title">เครื่องมือและตั้งค่ารูปภาพ</div>
+      <div class="prop-group-title">${t('props.imageSection')}</div>
       <div class="prop-grid-2">
-        <button type="button" id="btn-image-removebg" class="btn btn-primary" title="ลบพื้นหลังรูปภาพอัตโนมัติ">ลบพื้นหลัง</button>
-        <button type="button" id="btn-image-crop" class="btn btn-secondary" title="ครอปตัดขอบรูปภาพ">ครอปรูป</button>
+        <button type="button" id="btn-image-removebg" class="btn btn-primary">${t('props.removeBg')}</button>
+        <button type="button" id="btn-image-crop" class="btn btn-secondary">${t('props.cropImg')}</button>
       </div>
       <label class="checkbox-row">
         <input type="checkbox" data-prop="preserveAspect" ${layer.preserveAspect !== false ? 'checked' : ''} />
-        <span>ล็อกสัดส่วนภาพเมื่อปรับขนาด</span>
+        <span>${t('props.preserveAspect')}</span>
       </label>
       <div class="prop-field">
-        <label>มุมโค้ง (Border Radius): <span id="prop-radius-val">${Math.round(layer.borderRadius || 0)} pt</span></label>
+        <label>${t('props.borderRadius')}: <span id="prop-radius-val">${Math.round(layer.borderRadius || 0)} pt</span></label>
         <div class="prop-range-row">
           <input type="range" min="0" max="80" value="${Math.round(layer.borderRadius || 0)}" data-prop="borderRadius" />
         </div>
       </div>
-      <button type="button" id="btn-replace-layer-image" class="btn btn-ghost">เปลี่ยนรูปภาพใหม่</button>
+      <button type="button" id="btn-replace-layer-image" class="btn btn-ghost">${t('props.replaceImage')}</button>
     `;
 
     imgGroup.querySelector('#btn-image-removebg').addEventListener('click', () => {
@@ -2413,6 +2645,7 @@ export function renderPropertiesPanel(forceRebuild = false) {
     });
 
     panel.appendChild(imgGroup);
+    panel.appendChild(buildHyperlinkGroup(layer));
   } else if (SHAPE_TYPES.includes(layer.type) || layer.type === 'highlight') {
     const shapeGroup = document.createElement('div');
     shapeGroup.className = 'prop-group';
@@ -2421,33 +2654,33 @@ export function renderPropertiesPanel(forceRebuild = false) {
     const supportsRadius = layer.type === 'rect' || layer.type === 'roundedRect' || layer.type === 'highlight';
 
     shapeGroup.innerHTML = `
-      <div class="prop-group-title">สีและเส้นขอบ</div>
+      <div class="prop-group-title">${t('props.shapeSection')}</div>
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>สีพื้น (Fill)</label>
+          <label>${t('props.fill')}</label>
           <div class="prop-color-wrap">
             <input type="checkbox" data-prop="hasFill" ${hasFill ? 'checked' : ''} />
             <input type="color" data-prop="fill" value="${hasFill ? layer.fill : '#6366f1'}" ${hasFill ? '' : 'disabled'} />
-            <button type="button" class="btn-eyedropper" data-eyedrop="fill" title="ดูดสีพื้นจากหน้าเอกสาร">${EYEDROPPER_ICON_SVG}</button>
+            <button type="button" class="btn-eyedropper" data-eyedrop="fill" title="${t('props.pickFill')}">${EYEDROPPER_ICON_SVG}</button>
           </div>
         </div>
         <div class="prop-field">
-          <label>สีขอบ (Stroke)</label>
+          <label>${t('props.stroke')}</label>
           <div class="prop-color-wrap">
             <input type="checkbox" data-prop="hasStroke" ${hasStroke ? 'checked' : ''} />
             <input type="color" data-prop="stroke" value="${hasStroke ? layer.stroke : '#4f46e5'}" ${hasStroke ? '' : 'disabled'} />
-            <button type="button" class="btn-eyedropper" data-eyedrop="stroke" title="ดูดสีขอบจากหน้าเอกสาร">${EYEDROPPER_ICON_SVG}</button>
+            <button type="button" class="btn-eyedropper" data-eyedrop="stroke" title="${t('props.pickStroke')}">${EYEDROPPER_ICON_SVG}</button>
           </div>
         </div>
       </div>
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>ความหนาขอบ (pt)</label>
+          <label>${t('props.strokeWidth')}</label>
           <input class="prop-input" type="number" min="0" max="24" data-prop="strokeWidth" value="${layer.strokeWidth ?? 2}" />
         </div>
         ${supportsRadius ? `
         <div class="prop-field">
-          <label>มุมโค้ง (pt)</label>
+          <label>${t('props.cornerRadius')}</label>
           <input class="prop-input" type="number" min="0" max="60" data-prop="borderRadius" value="${layer.borderRadius ?? (layer.type === 'roundedRect' ? 14 : 0)}" />
         </div>` : '<div></div>'}
       </div>
@@ -2539,20 +2772,20 @@ export function renderPropertiesPanel(forceRebuild = false) {
       const labelGroup = document.createElement('div');
       labelGroup.className = 'prop-group';
       labelGroup.innerHTML = `
-        <div class="prop-group-title">ข้อความในรูปร่าง (ดับเบิลคลิกเพื่อพิมพ์ได้)</div>
+        <div class="prop-group-title">${t('props.shapeLabelSection')}</div>
         <div class="prop-field">
-          <textarea class="prop-textarea" style="min-height:46px" data-prop="label" placeholder="พิมพ์ข้อความในรูปร่าง..."></textarea>
+          <textarea class="prop-textarea" style="min-height:46px" data-prop="label" placeholder="${t('props.shapeLabelPlaceholder')}"></textarea>
         </div>
         <div class="prop-grid-2">
           <div class="prop-field">
-            <label>ขนาด (pt)</label>
+            <label>${t('props.sizePt')}</label>
             <input class="prop-input" type="number" min="8" max="72" data-prop="labelFontSize" value="${layer.labelFontSize || DEFAULT_FONT_SIZE}" />
           </div>
           <div class="prop-field">
-            <label>สีข้อความ</label>
+            <label>${t('props.textColor')}</label>
             <div class="prop-color-wrap">
               <input type="color" data-prop="labelColor" value="${layer.labelColor || '#1e293b'}" />
-              <button type="button" class="btn-eyedropper" data-eyedrop="labelColor" title="ดูดสีข้อความ">${EYEDROPPER_ICON_SVG}</button>
+              <button type="button" class="btn-eyedropper" data-eyedrop="labelColor" title="${t('props.pickTextColor')}">${EYEDROPPER_ICON_SVG}</button>
             </div>
           </div>
         </div>
@@ -2579,26 +2812,27 @@ export function renderPropertiesPanel(forceRebuild = false) {
         });
       });
       panel.appendChild(labelGroup);
+      panel.appendChild(buildHyperlinkGroup(layer));
     }
   } else if (layer.type === 'draw') {
     const drawGroup = document.createElement('div');
     drawGroup.className = 'prop-group';
     const strokeCount = getDrawLayerStrokes(layer).length;
-    const baseTitle = layer.isHighlighter ? 'สไตล์ปากกาไฮไลต์' : 'สไตล์เส้นวาด / ลายเซ็น';
-    const drawTitle = strokeCount > 1 ? `${baseTitle} (${strokeCount} เส้น)` : baseTitle;
+    const baseTitle = layer.isHighlighter ? t('props.drawHlStyle') : t('props.drawPenStyle');
+    const drawTitle = strokeCount > 1 ? `${baseTitle}${t('props.strokeCountSuffix', { n: strokeCount })}` : baseTitle;
     drawGroup.innerHTML = `
       <div class="prop-group-title">${drawTitle}</div>
       <div class="prop-grid-2">
         <div class="prop-field">
-          <label>สีเส้น</label>
+          <label>${t('props.strokeColor')}</label>
           <div class="prop-color-wrap">
             <input type="color" data-prop="stroke" value="${layer.stroke || '#1e293b'}" />
             <span class="prop-color-hex">${layer.stroke || '#1e293b'}</span>
-            <button type="button" class="btn-eyedropper" data-eyedrop="stroke" title="ดูดสีเส้นจากหน้าเอกสาร">${EYEDROPPER_ICON_SVG}</button>
+            <button type="button" class="btn-eyedropper" data-eyedrop="stroke" title="${t('props.pickLineColor')}">${EYEDROPPER_ICON_SVG}</button>
           </div>
         </div>
         <div class="prop-field">
-          <label>ขนาดหัวปากกา (pt)</label>
+          <label>${t('props.penTipPt')}</label>
           <input class="prop-input" type="number" min="1" max="64" data-prop="strokeWidth" value="${layer.strokeWidth || 3}" />
         </div>
       </div>
@@ -2661,10 +2895,10 @@ export function renderPageGridModal() {
   const btnExp = document.getElementById('btn-grid-export-sel');
   const btnDel = document.getElementById('btn-grid-delete');
 
-  countBadge.textContent = `${state.pages.length} หน้า`;
+  countBadge.textContent = t('sidebar.pageCount', { n: state.pages.length });
   const selCount = state.selectedPageIds.length;
   selBadge.classList.toggle('hidden', selCount === 0);
-  if (selCount > 0) selBadge.textContent = `เลือก ${selCount} หน้า`;
+  if (selCount > 0) selBadge.textContent = t('sidebar.multiSelected', { n: selCount });
 
   const noSel = selCount === 0;
   if (btnRot) btnRot.disabled = noSel;
@@ -2685,7 +2919,7 @@ export function renderPageGridModal() {
       const chip = document.createElement('div');
       chip.className = 'source-chip';
       chip.innerHTML = `<span class="source-chip-dot" style="background:${src.color}"></span><span class="source-chip-name"></span>`;
-      chip.querySelector('.source-chip-name').textContent = `${src.name} (${src.pageCount} หน้า)`;
+      chip.querySelector('.source-chip-name').textContent = `${src.name} (${t('sidebar.pageCount', { n: src.pageCount })})`;
       sourcesBar.appendChild(chip);
     }
   } else {
@@ -2693,12 +2927,12 @@ export function renderPageGridModal() {
     sourcesBar.innerHTML = '';
   }
 
-  // Cache rendered canvases inside grid modal to prevent flicker on selection changes
+  // Cache rendered canvases inside grid modal to prevent flicker on updates
   const prevCanvasMap = new Map();
   body.querySelectorAll('.grid-page-card').forEach((c) => {
     const pid = c.dataset.pageId;
     const cv = c.querySelector('canvas.grid-thumb-canvas');
-    if (pid && cv) prevCanvasMap.set(pid, { canvas: cv, key: cv.dataset.renderKey || '' });
+    if (pid && cv) prevCanvasMap.set(pid, { canvas: cv, key: cv.dataset.renderedKey || '' });
   });
 
   if (gridThumbObserver) gridThumbObserver.disconnect();
@@ -2727,7 +2961,7 @@ export function renderPageGridModal() {
     const isMulti = selectedPageSet.has(page.id);
     const src = page.sourceId ? state.sources[page.sourceId] : null;
     const srcColor = src ? src.color : '#64748b';
-    const srcLabel = src ? src.name : (page.pageLabel || 'หน้าเปล่า A4');
+    const srcLabel = src ? src.name : (page.pageLabel || t('page.blankA4'));
 
     const card = document.createElement('div');
     card.className = `grid-page-card${isPrimary ? ' selected' : ''}${isMulti ? ' multi-selected' : ''}`;
@@ -2738,18 +2972,30 @@ export function renderPageGridModal() {
     const thumbWrap = document.createElement('div');
     thumbWrap.className = 'grid-thumb-wrap';
 
-    const renderKey = `${page.sourceId || 'blank'}:${page.sourcePageIndex}:${page.rotation}:${page.baseVisible}`;
+    const renderKey = computePageThumbKey(page);
+    const { width, height } = getEffectivePageSize(page);
+    const ratio = width / Math.max(1, height);
     const cached = prevCanvasMap.get(page.id);
     let thumbCanvas;
-    if (cached && cached.key === renderKey && cached.canvas.dataset.rendered === '1') {
+    if (cached && cached.canvas) {
       thumbCanvas = cached.canvas;
+      if (ratio >= 1.33) {
+        thumbCanvas.style.width = '100%';
+        thumbCanvas.style.height = 'auto';
+      } else {
+        thumbCanvas.style.height = '100%';
+        thumbCanvas.style.width = 'auto';
+      }
+      if (cached.key !== renderKey) {
+        thumbCanvas.dataset.renderKey = renderKey;
+        thumbCanvas.dataset.queuedKey = '';
+        gridThumbObserver.observe(thumbCanvas);
+      }
     } else {
       thumbCanvas = document.createElement('canvas');
       thumbCanvas.className = 'grid-thumb-canvas';
       thumbCanvas.dataset.renderKey = renderKey;
       thumbCanvas.dataset.pageId = page.id;
-      const { width, height } = getEffectivePageSize(page);
-      const ratio = width / Math.max(1, height);
       if (ratio >= 1.33) {
         thumbCanvas.style.width = '100%';
         thumbCanvas.style.height = 'auto';
@@ -2791,19 +3037,19 @@ export function renderPageGridModal() {
 
     const btnR = document.createElement('button');
     btnR.className = 'btn-icon-sm';
-    btnR.title = 'หมุนหน้า 90°';
+    btnR.title = t('page.rotate90');
     btnR.textContent = '↻';
     btnR.addEventListener('click', (e) => { e.stopPropagation(); rotatePage(page.id, 90); });
 
     const btnD = document.createElement('button');
     btnD.className = 'btn-icon-sm';
-    btnD.title = 'คัดลอกหน้านี้';
+    btnD.title = t('page.duplicate');
     btnD.textContent = '⧉';
     btnD.addEventListener('click', (e) => { e.stopPropagation(); duplicatePage(page.id); });
 
     const btnX = document.createElement('button');
     btnX.className = 'btn-icon-sm danger';
-    btnX.title = 'ลบหน้านี้';
+    btnX.title = t('page.delete');
     btnX.textContent = '✕';
     btnX.addEventListener('click', (e) => { e.stopPropagation(); deletePage(page.id); });
 
@@ -2900,8 +3146,10 @@ export function renderAll(reason = 'update') {
   if (reason !== 'layer-props' && reason !== 'tool' && reason !== 'zoom') {
     renderLeftSidebar();
     renderPageGridModal();
+  } else if (reason === 'layer-props') {
+    scheduleActivePageThumbRefresh();
   }
   renderStage();
   renderLayersPanel();
-  renderPropertiesPanel(reason === 'history' || reason === 'project-loaded' || reason === 'selection');
+  renderPropertiesPanel(reason === 'history' || reason === 'project-loaded' || reason === 'selection' || reason === 'lang');
 }

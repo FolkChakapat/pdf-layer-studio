@@ -18,6 +18,7 @@ import {
   getSelectedLayer,
   getSelectedLayers,
   getEffectivePageSize,
+  measureTextBoxMetrics,
   addBlankPage,
   resizeBlankPage,
   addLayer,
@@ -47,7 +48,7 @@ import {
   redo,
   notify,
 } from './state.js';
-import { importPdfFiles, createDemoPdfFile, exportMergedPdf } from './pdfEngine.js';
+import { importPdfFiles, importJpgFiles, createDemoPdfFile, exportMergedPdf, exportPagesAsJpg } from './pdfEngine.js';
 import {
   createProjectJsonBlob,
   loadProjectFromFile,
@@ -71,6 +72,15 @@ import {
   restoreAutosaveSnapshot,
   clearAutosaveSnapshot,
 } from './autosave.js';
+import {
+  getLang,
+  setLang,
+  onLangChange,
+  t,
+  getToolKeepLabel,
+  getPagePresetLabel,
+  applyDomTranslations,
+} from './i18n.js';
 
 /* ==================== Toast Notifications ==================== */
 
@@ -152,10 +162,10 @@ async function addImageFileToCurrentPage(file) {
       borderRadius: 0,
     });
     maybeResetToolAfterUse('image');
-    showToast(`เพิ่มรูปภาพ "${file.name}" เป็น Layer แล้ว`, 'success');
+    showToast(t('toast.imgLayerOk', { name: file.name }), 'success');
   } catch (err) {
     console.error(err);
-    showToast('ไม่สามารถโหลดไฟล์รูปภาพนี้ได้', 'error');
+    showToast(t('toast.imgLayerErr'), 'error');
   }
 }
 
@@ -189,10 +199,29 @@ async function handlePdfImport(files) {
     if (wasEmpty && added > 0) {
       fitPageToViewport();
     }
-    showToast(`นำเข้า PDF สำเร็จ (+${added} หน้า)`, 'success');
+    showToast(t('toast.importPdfOk', { n: added }), 'success');
   } catch (err) {
     reportClientError('pdf-import', err, { files: fileMeta });
-    showToast(`นำเข้า PDF ไม่สำเร็จ: ${err.message || err}`, 'error');
+    showToast(t('toast.importPdfErr', { err: err.message || err }), 'error');
+  }
+}
+
+async function handleJpgImport(files) {
+  if (!files || !files.length) return;
+  const statusTool = document.getElementById('status-tool-hint');
+  const fileMeta = Array.from(files).map((f) => ({ name: f.name, size: f.size, type: f.type }));
+  try {
+    const wasEmpty = state.pages.length === 0;
+    const added = await importJpgFiles(files, (msg) => {
+      if (statusTool) statusTool.textContent = msg;
+    });
+    if (wasEmpty && added > 0) {
+      fitPageToViewport();
+    }
+    showToast(t('toast.importJpgOk', { n: added }), 'success');
+  } catch (err) {
+    reportClientError('jpg-import', err, { files: fileMeta });
+    showToast(t('toast.importJpgErr', { err: err.message || err }), 'error');
   }
 }
 
@@ -249,16 +278,19 @@ async function handleLoadDemo() {
     if (wasEmpty) {
       fitPageToViewport();
     }
-    showToast('โหลดเอกสาร Demo (2 หน้า + ตัวอย่าง Layer) เรียบร้อย!', 'success');
+    showToast(t('toast.demoOk'), 'success');
   } catch (err) {
     console.error(err);
-    showToast('ไม่สามารถสร้างเอกสาร Demo ได้', 'error');
+    showToast(t('toast.demoErr'), 'error');
   }
 }
 
-/* ==================== Export Modal (All Pages, Selected Split, or Custom Range) ==================== */
+/* ==================== Export Modal (PDF & JPG — All Pages, Selected Split, or Custom Range) ==================== */
 
 let exportScope = 'all';
+let exportFormat = 'pdf'; // 'pdf' | 'jpg'
+let exportJpgQuality = 0.92;
+let exportJpgMulti = 'zip'; // 'zip' | 'separate'
 let pendingExportBlob = null;
 let pendingExportFilename = '';
 let pendingExportUrl = null;
@@ -292,9 +324,9 @@ function showExportReadyBox(blob, filename) {
   const linkDirect = document.getElementById('link-export-direct-download');
   if (!box) return;
 
-  if (titleEl) titleEl.textContent = `ไฟล์พร้อมบันทึก: ${filename}`;
+  if (titleEl) titleEl.textContent = t('export.readyTitle', { name: filename });
   if (metaEl) {
-    metaEl.textContent = `ขนาด ${formatFileSize(blob.size)} • แตะ "บันทึกลงเครื่อง / แชร์" แล้วเลือก "บันทึกลงแอปไฟล์ (Save to Files)"`;
+    metaEl.textContent = t('export.readyMeta', { size: formatFileSize(blob.size) });
   }
 
   const probeFile = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
@@ -316,7 +348,7 @@ async function handleSaveProjectJson() {
   if (isAppleTouchDevice()) {
     const res = await shareBlobFile(blob, filename);
     if (res.shared) {
-      showToast('บันทึก/แชร์ไฟล์โปรเจกต์ JSON เรียบร้อยแล้ว', 'success');
+      showToast(t('toast.projectShared'), 'success');
       return;
     }
     if (res.reason === 'cancelled') return;
@@ -324,12 +356,12 @@ async function handleSaveProjectJson() {
     const modal = document.getElementById('export-modal');
     modal?.classList.remove('hidden');
     showExportReadyBox(blob, filename);
-    showToast('แตะปุ่มด้านล่างเพื่อบันทึกไฟล์โปรเจกต์ (.json) ลงเครื่อง');
+    showToast(t('toast.projectIosTap'));
     return;
   }
 
   await downloadBlob(blob, filename);
-  showToast('บันทึกไฟล์โปรเจกต์ JSON เรียบร้อยแล้ว', 'success');
+  showToast(t('toast.projectSaved'), 'success');
 }
 
 function parseCustomExportRange(rangeStr, totalPages) {
@@ -386,7 +418,7 @@ function resolveExportTargetPages() {
       return {
         pages: [],
         valid: false,
-        hint: `ระบุเลขหน้าได้ตั้งแต่ 1 ถึง ${state.pages.length} เช่น 1,2,3 หรือ 1-${Math.min(5, state.pages.length)}`,
+        hint: t('export.customRangeEmpty', { total: state.pages.length, max: Math.min(5, state.pages.length) }),
         isError: false,
       };
     }
@@ -394,7 +426,7 @@ function resolveExportTargetPages() {
       return {
         pages: [],
         valid: false,
-        hint: `รูปแบบไม่ถูกต้อง: "${parsed.invalidTokens.join(', ')}" — กรุณาใช้ตัวเลข คอมมา (,) หรือขีด (-) เช่น 1,2,3 หรือ 1-5`,
+        hint: t('export.customRangeInvalid', { tokens: parsed.invalidTokens.join(', ') }),
         isError: true,
       };
     }
@@ -402,7 +434,7 @@ function resolveExportTargetPages() {
       return {
         pages: [],
         valid: false,
-        hint: `เลขหน้าเกินขอบเขตเอกสาร (มีทั้งหมด ${state.pages.length} หน้า): ${parsed.outOfRange.join(', ')}`,
+        hint: t('export.customRangeOutOfBounds', { total: state.pages.length, tokens: parsed.outOfRange.join(', ') }),
         isError: true,
       };
     }
@@ -411,15 +443,29 @@ function resolveExportTargetPages() {
     const previewText =
       previewNums.length <= 12
         ? previewNums.join(', ')
-        : `${previewNums.slice(0, 10).join(', ')} ... (+อีก ${previewNums.length - 10} หน้า)`;
+        : `${previewNums.slice(0, 10).join(', ')}${t('export.customRangeMore', { n: previewNums.length - 10 })}`;
     return {
       pages,
       valid: pages.length > 0,
-      hint: `เลือกส่งออก ${pages.length} หน้า: หน้า ${previewText}`,
+      hint: t('export.customRangePreview', { n: pages.length, preview: previewText }),
       isError: false,
     };
   }
   return { pages: state.pages, valid: state.pages.length > 0, hint: '', isError: false };
+}
+
+function syncExportFilenameExtension() {
+  const filenameInput = document.getElementById('export-filename');
+  if (!filenameInput) return;
+  const cur = (filenameInput.value || '').trim();
+  const base = cur.replace(/\.(pdf|jpe?g|zip)$/i, '') || (exportScope === 'selected' ? 'extracted-pages' : 'merged-document');
+  if (exportFormat === 'jpg') {
+    const resolved = resolveExportTargetPages();
+    const isMultiZip = resolved.pages.length > 1 && exportJpgMulti === 'zip';
+    filenameInput.value = isMultiZip ? `${base}.zip` : `${base}.jpg`;
+  } else {
+    filenameInput.value = `${base}.pdf`;
+  }
 }
 
 function updateExportModalSummary() {
@@ -430,15 +476,26 @@ function updateExportModalSummary() {
   const customField = document.getElementById('export-custom-range-field');
   const customHint = document.getElementById('export-custom-range-hint');
   const btnConfirm = document.getElementById('btn-confirm-export');
+  const dpiLabel = document.getElementById('export-dpi-label');
+  const dpi3Desc = document.getElementById('export-dpi3-desc');
+  const jpgOpts = document.getElementById('export-jpg-options');
+  const jpgMultiWrap = document.getElementById('export-jpg-multi-wrap');
   if (!summary) return;
+
+  const isJpg = exportFormat === 'jpg';
+  document.getElementById('btn-export-fmt-pdf')?.classList.toggle('active', !isJpg);
+  document.getElementById('btn-export-fmt-jpg')?.classList.toggle('active', isJpg);
+  if (dpiLabel) dpiLabel.textContent = isJpg ? t('export.dpiLabelJpg') : t('export.dpiLabelPdf');
+  if (dpi3Desc) dpi3Desc.textContent = isJpg ? t('export.dpi3DescJpg') : t('export.dpi3DescPdf');
+  if (jpgOpts) jpgOpts.classList.toggle('hidden', !isJpg);
 
   const selPages = state.pages.filter((p) => state.selectedPageIds.includes(p.id));
   if (btnAll) {
-    btnAll.textContent = `ทุกหน้า (${state.pages.length})`;
+    btnAll.textContent = t('export.scopeAll', { n: state.pages.length });
     btnAll.classList.toggle('active', exportScope === 'all');
   }
   if (btnSel) {
-    btnSel.textContent = `ที่เลือก (${selPages.length})`;
+    btnSel.textContent = t('export.scopeSelected', { n: selPages.length });
     btnSel.disabled = selPages.length === 0;
     btnSel.classList.toggle('active', exportScope === 'selected');
   }
@@ -454,25 +511,64 @@ function updateExportModalSummary() {
     customHint.textContent = resolved.hint;
     customHint.classList.toggle('is-error', resolved.isError);
   }
+  if (jpgMultiWrap) {
+    jpgMultiWrap.classList.toggle('hidden', !isJpg || resolved.pages.length <= 1);
+  }
+  document.getElementById('btn-export-jpg-zip')?.classList.toggle('active', exportJpgMulti === 'zip');
+  document.getElementById('btn-export-jpg-sep')?.classList.toggle('active', exportJpgMulti === 'separate');
+
   if (btnConfirm) {
     btnConfirm.disabled = !resolved.valid;
+    if (!isJpg) {
+      btnConfirm.textContent = t('export.downloadPdf');
+    } else if (resolved.pages.length > 1 && exportJpgMulti === 'zip') {
+      btnConfirm.textContent = t('export.downloadZip');
+    } else {
+      btnConfirm.textContent = t('export.downloadJpg');
+    }
   }
 
   if (!resolved.valid) {
     summary.textContent = exportScope === 'custom'
-      ? 'กรุณาระบุเลขหน้าที่ต้องการส่งออกให้ถูกต้องก่อนดาวน์โหลด'
-      : 'ไม่มีหน้าเอกสารที่เลือกสำหรับการส่งออก';
+      ? t('export.summaryInvalidCustom')
+      : t('export.summaryNoPages');
     return;
   }
 
   const targetPages = resolved.pages;
   const totalLayers = targetPages.reduce((sum, p) => sum + p.layers.filter((l) => l.visible !== false).length, 0);
   const srcCount = new Set(targetPages.map((p) => p.sourceId).filter(Boolean)).size;
+  const dpiScale = parseInt(document.querySelector('input[name="export-dpi"]:checked')?.value || '3', 10);
+  const qualPct = Math.round(exportJpgQuality * 100);
 
-  summary.textContent = `สรุปการส่งออก: รวม ${targetPages.length} หน้า (จากไฟล์ต้นฉบับ ${srcCount} ไฟล์) พร้อม ${totalLayers} Layers ที่แสดงอยู่`;
+  if (!isJpg) {
+    summary.textContent = t('export.summaryPdf', {
+      pages: targetPages.length,
+      sources: srcCount,
+      layers: totalLayers,
+    });
+  } else if (targetPages.length === 1) {
+    summary.textContent = t('export.summaryJpgSingle', {
+      scale: dpiScale,
+      quality: qualPct,
+      layers: totalLayers,
+    });
+  } else if (exportJpgMulti === 'zip') {
+    summary.textContent = t('export.summaryJpgMultiZip', {
+      pages: targetPages.length,
+      scale: dpiScale,
+      quality: qualPct,
+    });
+  } else {
+    summary.textContent = t('export.summaryJpgMultiSep', {
+      pages: targetPages.length,
+      scale: dpiScale,
+      quality: qualPct,
+    });
+  }
 }
 
-function openExportModal(initialScope = 'all') {
+function openExportModal(initialScope = 'all', initialFormat = null) {
   if (state.pages.length === 0) return;
   const modal = document.getElementById('export-modal');
   const filenameInput = document.getElementById('export-filename');
@@ -480,14 +576,18 @@ function openExportModal(initialScope = 'all') {
   const progressWrap = document.getElementById('export-progress-wrap');
 
   exportScope = initialScope === 'selected' && state.selectedPageIds.length > 0 ? 'selected' : 'all';
+  if (initialFormat === 'pdf' || initialFormat === 'jpg') {
+    exportFormat = initialFormat;
+  }
   if (filenameInput) {
     filenameInput.value = exportScope === 'selected' ? 'extracted-pages.pdf' : 'merged-document.pdf';
   }
   if (customInput && !customInput.value.trim()) {
-    customInput.placeholder = `เช่น 1,2,3 หรือ 1-${Math.min(5, state.pages.length)}`;
+    customInput.placeholder = t('export.customRangePlaceholder');
   }
   progressWrap.classList.add('hidden');
   clearPendingExportFile();
+  syncExportFilenameExtension();
   updateExportModalSummary();
   modal.classList.remove('hidden');
 }
@@ -497,7 +597,7 @@ function closeExportModal() {
   document.getElementById('export-modal').classList.add('hidden');
 }
 
-async function runExportPdf() {
+async function runExportDocument() {
   const filenameInput = document.getElementById('export-filename');
   const dpiRadio = document.querySelector('input[name="export-dpi"]:checked');
   const progressWrap = document.getElementById('export-progress-wrap');
@@ -507,12 +607,10 @@ async function runExportPdf() {
 
   const resolved = resolveExportTargetPages();
   if (!resolved.valid || resolved.pages.length === 0) {
-    showToast('กรุณาระบุเลขหน้าที่ต้องการส่งออกให้ถูกต้อง', 'error');
+    showToast(t('toast.exportInvalidRange'), 'error');
     return;
   }
 
-  let filename = (filenameInput.value || 'merged-document.pdf').trim();
-  if (!filename.toLowerCase().endsWith('.pdf')) filename += '.pdf';
   const dpiScale = parseInt(dpiRadio?.value || '3', 10);
   const pageIds = exportScope === 'all' ? null : resolved.pages.map((p) => p.id);
 
@@ -520,9 +618,50 @@ async function runExportPdf() {
   clearPendingExportFile();
   progressWrap.classList.remove('hidden');
   progressFill.style.width = '5%';
-  progressText.textContent = 'กำลังเตรียมเอกสาร...';
+  progressText.textContent = t('export.preparing');
 
   try {
+    if (exportFormat === 'jpg') {
+      const baseName = (filenameInput.value || 'document').trim();
+      const res = await exportPagesAsJpg({
+        dpiScale,
+        quality: exportJpgQuality,
+        pageIds,
+        bundleZip: exportJpgMulti === 'zip',
+        baseName,
+        onProgress: (ratio, msg) => {
+          progressFill.style.width = `${Math.round(ratio * 100)}%`;
+          progressText.textContent = msg;
+        },
+      });
+
+      if (res.kind === 'single' || res.kind === 'zip') {
+        if (isAppleTouchDevice()) {
+          showExportReadyBox(res.blob, res.filename);
+          btnConfirm.disabled = false;
+          showToast(t('toast.exportReadyIos', { name: res.filename }), 'success');
+        } else {
+          await downloadBlob(res.blob, res.filename);
+          showToast(t('toast.exportOk', { name: res.filename }), 'success');
+          setTimeout(closeExportModal, 450);
+        }
+      } else if (res.kind === 'multiple') {
+        for (let i = 0; i < res.files.length; i++) {
+          await downloadBlob(res.files[i].blob, res.files[i].filename);
+          if (i < res.files.length - 1) {
+            await new Promise((r) => setTimeout(r, 160));
+          }
+        }
+        showToast(t('toast.exportMultiJpgOk', { n: res.count }), 'success');
+        setTimeout(closeExportModal, 450);
+      }
+      return;
+    }
+
+    // PDF Export
+    let filename = (filenameInput.value || 'merged-document.pdf').trim();
+    if (!filename.toLowerCase().endsWith('.pdf')) filename += '.pdf';
+
     const outBytes = await exportMergedPdf({
       dpiScale,
       pageIds,
@@ -534,18 +673,17 @@ async function runExportPdf() {
 
     const blob = new Blob([outBytes], { type: 'application/pdf' });
     if (isAppleTouchDevice()) {
-      // On iOS Safari / iOS PWA Standalone, show 1-tap Share/Save box so user gesture is fresh for Save to Files
       showExportReadyBox(blob, filename);
       btnConfirm.disabled = false;
-      showToast(`สร้าง "${filename}" เสร็จแล้ว — แตะ "บันทึกลงเครื่อง / แชร์" ได้เลยครับ`, 'success');
+      showToast(t('toast.exportReadyIos', { name: filename }), 'success');
     } else {
       await downloadBlob(blob, filename);
-      showToast(`ส่งออกไฟล์ "${filename}" สำเร็จ!`, 'success');
+      showToast(t('toast.exportOk', { name: filename }), 'success');
       setTimeout(closeExportModal, 450);
     }
   } catch (err) {
     console.error(err);
-    showToast(`ส่งออก PDF ไม่สำเร็จ: ${err.message || err}`, 'error');
+    showToast(t('toast.exportErr', { err: err.message || err }), 'error');
     btnConfirm.disabled = false;
   }
 }
@@ -626,7 +764,7 @@ function initBatchOverlayModal() {
     }
 
     if (!targetPageIds.length) {
-      showToast('ไม่พบหน้าเอกสารในช่วงที่ระบุ', 'error');
+      showToast(t('toast.batchNoPages'), 'error');
       return;
     }
 
@@ -654,7 +792,7 @@ function initBatchOverlayModal() {
         const y = pos.startsWith('top') ? margin : pageH - boxH - margin;
         return {
           type: 'text',
-          name: `เลขหน้า (${n})`,
+          name: `Page # (${n})`,
           x,
           y,
           width: boxW,
@@ -672,11 +810,11 @@ function initBatchOverlayModal() {
           padding: 4,
         };
       });
-      showToast(`เพิ่มเลขหน้าอัตโนมัติลง ${added} หน้าแล้ว`, 'success');
+      showToast(t('toast.batchPageNumOk', { n: added }), 'success');
     } else {
       const wmText = (document.getElementById('wm-text').value || '').trim();
       if (!wmText) {
-        showToast('กรุณากรอกข้อความลายน้ำ', 'error');
+        showToast(t('toast.batchNoWmText'), 'error');
         return;
       }
       const fontSize = Math.max(12, parseInt(document.getElementById('wm-size').value, 10) || 56);
@@ -686,11 +824,32 @@ function initBatchOverlayModal() {
 
       const added = addBatchLayersToPages(targetPageIds, (page) => {
         const { width: pageW, height: pageH } = getEffectivePageSize(page);
-        const boxW = Math.min(pageW * 0.85, Math.max(280, wmText.length * fontSize * 0.72));
-        const boxH = Math.max(80, fontSize * 1.6);
+        const lineHeight = 1.25;
+        const padding = 8;
+        const maxBoxW = Math.max(240, Math.round(pageW * 0.92));
+        const probe = measureTextBoxMetrics(wmText, {
+          fontFamily: 'Sarabun',
+          fontSize,
+          fontWeight: '700',
+          fontStyle: 'normal',
+          lineHeight,
+          padding,
+          maxWidth: maxBoxW,
+        });
+        const boxW = Math.min(maxBoxW, Math.max(220, Math.ceil(probe.maxLineWidth)));
+        const finalMetrics = measureTextBoxMetrics(wmText, {
+          fontFamily: 'Sarabun',
+          fontSize,
+          fontWeight: '700',
+          fontStyle: 'normal',
+          lineHeight,
+          padding,
+          maxWidth: boxW,
+        });
+        const boxH = Math.max(80, finalMetrics.neededHeight);
         return {
           type: 'text',
-          name: `ลายน้ำ (${wmText.slice(0, 14)})`,
+          name: `Watermark (${wmText.replace(/\s+/g, ' ').slice(0, 14)})`,
           x: (pageW - boxW) / 2,
           y: (pageH - boxH) / 2,
           width: boxW,
@@ -706,11 +865,11 @@ function initBatchOverlayModal() {
           bgColor: 'transparent',
           align: 'center',
           vAlign: 'middle',
-          lineHeight: 1.2,
-          padding: 6,
+          lineHeight,
+          padding,
         };
       });
-      showToast(`เพิ่มลายน้ำลง ${added} หน้าแล้ว`, 'success');
+      showToast(t('toast.batchWatermarkOk', { n: added }), 'success');
     }
     close();
   });
@@ -720,9 +879,20 @@ function initBatchOverlayModal() {
 
 function initBindings() {
   const inputPdf = document.getElementById('input-pdf-file');
+  const inputJpg = document.getElementById('input-jpg-file');
   const inputImage = document.getElementById('input-image-file');
   const inputReplaceImage = document.getElementById('input-replace-image');
   const inputProject = document.getElementById('input-project-file');
+
+  // Language switcher buttons (Topbar + More Actions Sheet)
+  document.querySelectorAll('[data-lang-option]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.langOption;
+      if (!next || next === getLang()) return;
+      setLang(next);
+      showToast(t('toast.langSwitched'), 'info');
+    });
+  });
 
   // PDF Import change handler (buttons are native <label for="input-pdf-file">)
   inputPdf.addEventListener('change', async () => {
@@ -733,6 +903,18 @@ function initBindings() {
       }
     } finally {
       inputPdf.value = '';
+    }
+  });
+
+  // JPG Import as Document Page(s)
+  inputJpg?.addEventListener('change', async () => {
+    const selectedFiles = Array.from(inputJpg.files || []);
+    try {
+      if (selectedFiles.length) {
+        await handleJpgImport(selectedFiles);
+      }
+    } finally {
+      inputJpg.value = '';
     }
   });
 
@@ -758,7 +940,7 @@ function initBindings() {
     const matched = PAGE_SIZE_PRESETS.find(
       (p) => Math.abs(p.width - w) < 1.5 && Math.abs(p.height - h) < 1.5
     );
-    return matched ? matched.label : `กำหนดเอง (${Math.round(w)}×${Math.round(h)})`;
+    return matched ? getPagePresetLabel(matched) : t('page.blankCustom', { w: Math.round(w), h: Math.round(h) });
   };
 
   const renderPagePresetsGrid = () => {
@@ -771,12 +953,13 @@ function initBindings() {
       const maxDim = Math.max(preset.width, preset.height);
       const pw = Math.max(10, Math.round((preset.width / maxDim) * 28));
       const ph = Math.max(10, Math.round((preset.height / maxDim) * 28));
+      const presetLabel = getPagePresetLabel(preset);
       btn.innerHTML = `
         <span class="page-size-preview">
           <span class="page-size-preview-box" style="width:${pw}px;height:${ph}px"></span>
         </span>
         <span class="page-size-card-meta">
-          <strong>${preset.label}</strong>
+          <strong>${presetLabel}</strong>
           <small>${preset.sub}</small>
         </span>
       `;
@@ -789,10 +972,10 @@ function initBindings() {
       btn.addEventListener('dblclick', () => {
         activePagePresetId = preset.id;
         state.lastPagePresetId = preset.id;
-        addBlankPage(true, { width: preset.width, height: preset.height, label: preset.label });
+        addBlankPage(true, { width: preset.width, height: preset.height, label: presetLabel });
         fitPageToViewport();
         closePageSizeModal();
-        showToast(`เพิ่มหน้า "${preset.label}" แล้ว`, 'success');
+        showToast(t('toast.pageAdded', { label: presetLabel }), 'success');
       });
       presetsGrid.appendChild(btn);
     }
@@ -852,7 +1035,7 @@ function initBindings() {
     addBlankPage(true, { width: w, height: h, label });
     fitPageToViewport();
     closePageSizeModal();
-    showToast(`เพิ่มหน้า "${label}" แล้ว`, 'success');
+    showToast(t('toast.pageAdded', { label }), 'success');
   });
   btnResizeCur?.addEventListener('click', () => {
     const curPage = getSelectedPage();
@@ -863,7 +1046,7 @@ function initBindings() {
     resizeBlankPage(curPage.id, w, h, label);
     fitPageToViewport();
     closePageSizeModal();
-    showToast(`ปรับขนาดหน้าปัจจุบันเป็น "${label}" แล้ว`, 'success');
+    showToast(t('toast.pageResized', { label }), 'success');
   });
 
   // Demo PDF triggers
@@ -952,9 +1135,9 @@ function initBindings() {
       const optAfter = importJsonPositionSelect.querySelector('option[value="after-selected"]');
       const optBefore = importJsonPositionSelect.querySelector('option[value="before-selected"]');
       const optEnd = importJsonPositionSelect.querySelector('option[value="end"]');
-      if (optAfter) optAfter.textContent = `แทรกหลังหน้าปัจจุบัน (หน้า ${curNum})`;
-      if (optBefore) optBefore.textContent = `แทรกก่อนหน้าปัจจุบัน (หน้า ${curNum})`;
-      if (optEnd) optEnd.textContent = `ต่อท้ายสุดของเอกสาร (หลังหน้า ${total})`;
+      if (optAfter) optAfter.textContent = t('importJson.afterSelected', { n: curNum });
+      if (optBefore) optBefore.textContent = t('importJson.beforeSelected', { n: curNum });
+      if (optEnd) optEnd.textContent = t('importJson.end', { n: total });
     }
 
     if (importJsonAfterPageInput) {
@@ -981,18 +1164,18 @@ function initBindings() {
 
     if (cur.parsed) {
       const { pageCount, layerCount, sourceCount } = cur.parsed;
-      const srcNote = sourceCount > 0 ? ` • ไฟล์ PDF ต้นฉบับ ${sourceCount} ไฟล์` : '';
+      const srcNote = sourceCount > 0 ? t('importJson.srcNote', { n: sourceCount }) : '';
       if (importJsonStatus) {
         importJsonStatus.classList.add('is-valid');
-        importJsonStatus.textContent = `✓ พร้อมนำเข้า: พบ ${pageCount} หน้า, ${layerCount} เลเยอร์${srcNote}`;
+        importJsonStatus.textContent = t('importJson.ready', { pages: pageCount, layers: layerCount, srcNote });
       }
       if (btnConfirmImportJson) {
         btnConfirmImportJson.disabled = false;
         const mode = getSelectedImportMode();
         btnConfirmImportJson.textContent =
           mode === 'insert' && state.pages.length > 0
-            ? `แทรก ${pageCount} หน้าเข้าเอกสาร`
-            : `เปิดโปรเจกต์ (${pageCount} หน้า)`;
+            ? t('importJson.confirmInsert', { n: pageCount })
+            : t('importJson.confirmOpen', { n: pageCount });
       }
     } else if (cur.error) {
       if (importJsonStatus) {
@@ -1001,15 +1184,15 @@ function initBindings() {
       }
       if (btnConfirmImportJson) {
         btnConfirmImportJson.disabled = true;
-        btnConfirmImportJson.textContent = 'นำเข้า JSON';
+        btnConfirmImportJson.textContent = t('importJson.confirm');
       }
     } else {
       if (importJsonStatus) {
-        importJsonStatus.innerHTML = 'รองรับรูปแบบ <code>pdf-layer-studio-project</code> ทั้งแบบไฟล์และข้อความ';
+        importJsonStatus.innerHTML = t('importJson.statusDefaultHtml');
       }
       if (btnConfirmImportJson) {
         btnConfirmImportJson.disabled = true;
-        btnConfirmImportJson.textContent = 'นำเข้า JSON';
+        btnConfirmImportJson.textContent = t('importJson.confirm');
       }
     }
   };
@@ -1214,15 +1397,15 @@ function initBindings() {
       fitPageToViewport();
       if (res.mode === 'insert') {
         showToast(
-          `แทรก ${res.addedCount} หน้าจาก JSON ที่ตำแหน่งหน้า ${res.insertedAtIndex + 1} แล้ว (รวม ${state.pages.length} หน้า)`,
+          t('toast.projectInserted', { added: res.addedCount, pos: res.insertedAtIndex + 1, total: state.pages.length }),
           'success'
         );
       } else {
-        showToast(`เปิดโปรเจกต์ JSON สำเร็จ (${res.addedCount} หน้า)`, 'success');
+        showToast(t('toast.projectOpened', { n: res.addedCount }), 'success');
       }
     } catch (err) {
       console.error(err);
-      showToast(`นำเข้า JSON ไม่สำเร็จ: ${err.message || err}`, 'error');
+      showToast(t('toast.projectErr', { err: err.message || err }), 'error');
     }
   });
 
@@ -1254,16 +1437,49 @@ function initBindings() {
     }
   });
 
-  // Export Modal
+  // Export Modal (PDF & JPG)
   document.getElementById('btn-export-pdf').addEventListener('click', () => openExportModal('all'));
+  document.getElementById('btn-export-fmt-pdf')?.addEventListener('click', () => {
+    exportFormat = 'pdf';
+    syncExportFilenameExtension();
+    updateExportModalSummary();
+  });
+  document.getElementById('btn-export-fmt-jpg')?.addEventListener('click', () => {
+    exportFormat = 'jpg';
+    syncExportFilenameExtension();
+    updateExportModalSummary();
+  });
+  document.querySelectorAll('input[name="export-dpi"]').forEach((radio) => {
+    radio.addEventListener('change', updateExportModalSummary);
+  });
+  const jpgQualitySlider = document.getElementById('export-jpg-quality');
+  const jpgQualityVal = document.getElementById('export-jpg-quality-val');
+  jpgQualitySlider?.addEventListener('input', () => {
+    const pct = Math.max(60, Math.min(100, parseInt(jpgQualitySlider.value, 10) || 92));
+    exportJpgQuality = pct / 100;
+    if (jpgQualityVal) jpgQualityVal.textContent = `${pct}%`;
+    updateExportModalSummary();
+  });
+  document.getElementById('btn-export-jpg-zip')?.addEventListener('click', () => {
+    exportJpgMulti = 'zip';
+    syncExportFilenameExtension();
+    updateExportModalSummary();
+  });
+  document.getElementById('btn-export-jpg-sep')?.addEventListener('click', () => {
+    exportJpgMulti = 'separate';
+    syncExportFilenameExtension();
+    updateExportModalSummary();
+  });
   document.getElementById('btn-export-scope-all')?.addEventListener('click', () => {
     exportScope = 'all';
     document.getElementById('export-filename').value = 'merged-document.pdf';
+    syncExportFilenameExtension();
     updateExportModalSummary();
   });
   document.getElementById('btn-export-scope-selected')?.addEventListener('click', () => {
     exportScope = 'selected';
     document.getElementById('export-filename').value = 'extracted-pages.pdf';
+    syncExportFilenameExtension();
     updateExportModalSummary();
   });
   document.getElementById('btn-export-scope-custom')?.addEventListener('click', () => {
@@ -1273,16 +1489,18 @@ function initBindings() {
     if (customInput && !customInput.value.trim() && state.pages.length > 0) {
       customInput.value = state.pages.length === 1 ? '1' : `1-${state.pages.length}`;
     }
+    syncExportFilenameExtension();
     updateExportModalSummary();
     customInput?.focus();
     customInput?.select();
   });
   document.getElementById('export-custom-range')?.addEventListener('input', () => {
+    syncExportFilenameExtension();
     updateExportModalSummary();
   });
   document.getElementById('btn-close-export-modal').addEventListener('click', closeExportModal);
   document.getElementById('btn-cancel-export').addEventListener('click', closeExportModal);
-  document.getElementById('btn-confirm-export').addEventListener('click', runExportPdf);
+  document.getElementById('btn-confirm-export').addEventListener('click', runExportDocument);
   document.getElementById('export-modal').addEventListener('click', (e) => {
     if (e.target.id === 'export-modal') closeExportModal();
   });
@@ -1398,7 +1616,7 @@ function initBindings() {
     e.stopPropagation();
     closePopovers();
     ensureAtLeastOnePage();
-    setActiveTool(state.activeLineTool || 'arrow');
+    setActiveTool(state.activeLineTool || 'curvedArrow');
   });
 
   btnLineMenu?.addEventListener('click', (e) => {
@@ -1435,14 +1653,14 @@ function initBindings() {
   document.getElementById('btn-multi-rotate')?.addEventListener('click', () => {
     if (state.selectedPageIds.length) {
       rotatePages(state.selectedPageIds, 90);
-      showToast(`หมุน ${state.selectedPageIds.length} หน้าที่เลือกแล้ว`);
+      showToast(t('toast.pagesRotated', { n: state.selectedPageIds.length }));
     }
   });
   document.getElementById('btn-multi-delete')?.addEventListener('click', () => {
     if (state.selectedPageIds.length) {
       const count = state.selectedPageIds.length;
       deletePages(state.selectedPageIds);
-      showToast(`ลบ ${count} หน้าแล้ว`);
+      showToast(t('toast.pagesDeleted', { n: count }));
     }
   });
   document.getElementById('btn-multi-clear')?.addEventListener('click', () => {
@@ -1558,13 +1776,14 @@ function initBindings() {
     const groups = ['draw', 'highlight', 'eraser', 'text', 'shape', 'line', 'image'];
     for (const g of groups) {
       const keep = Boolean(state.toolKeepMap[g]);
+      const label = getToolKeepLabel(g);
       const row = document.createElement('div');
       row.className = 'tool-lock-row';
       row.innerHTML = `
-        <span class="tool-lock-row-label">${TOOL_KEEP_LABELS[g] || g}</span>
-        <div class="seg-group" role="group" aria-label="${TOOL_KEEP_LABELS[g] || g}">
-          <button type="button" class="seg-btn${keep ? ' active' : ''}" data-lock-group="${g}" data-keep="true">ค้างไว้</button>
-          <button type="button" class="seg-btn${!keep ? ' active' : ''}" data-lock-group="${g}" data-keep="false">สลับกลับ</button>
+        <span class="tool-lock-row-label">${label}</span>
+        <div class="seg-group" role="group" aria-label="${label}">
+          <button type="button" class="seg-btn${keep ? ' active' : ''}" data-lock-group="${g}" data-keep="true">${t('toolLock.keepBtn')}</button>
+          <button type="button" class="seg-btn${!keep ? ' active' : ''}" data-lock-group="${g}" data-keep="false">${t('toolLock.resetBtn')}</button>
         </div>
       `;
       row.querySelectorAll('[data-lock-group]').forEach((b) => {
@@ -1594,7 +1813,7 @@ function initBindings() {
   document.getElementById('btn-reset-tool-lock-defaults')?.addEventListener('click', () => {
     resetToolKeepDefaults();
     renderToolLockSettingsList();
-    showToast('คืนค่าเริ่มต้นแล้ว (ค้างเฉพาะ ปากกา, ไฮไลต์, ยางลบ, รูปร่าง)', 'info');
+    showToast(t('toast.toolKeepReset'), 'info');
   });
 
   document.getElementById('btn-tool-lock-mode')?.addEventListener('click', () => {
@@ -1605,11 +1824,9 @@ function initBindings() {
     }
     const nextKeep = !isToolKeepActive(state.activeTool);
     setToolKeepActive(group, nextKeep);
-    const label = TOOL_KEEP_LABELS[group] || group;
+    const label = getToolKeepLabel(group);
     showToast(
-      nextKeep
-        ? `${label}: เปลี่ยนเป็นค้างเครื่องมือไว้`
-        : `${label}: เปลี่ยนเป็นสลับกลับอัตโนมัติ`,
+      nextKeep ? t('toast.toolKeepOn', { name: label }) : t('toast.toolKeepOff', { name: label }),
       'info'
     );
   });
@@ -1638,9 +1855,9 @@ function initBindings() {
         const dataUrl = await readFileAsDataUrl(file);
         const { w: natW, h: natH } = await getImageNaturalSize(dataUrl);
         updateLayer(page.id, layer.id, { src: dataUrl, naturalWidth: natW, naturalHeight: natH }, true);
-        showToast('เปลี่ยนรูปภาพเรียบร้อยแล้ว', 'success');
+        showToast(t('toast.replaceImgOk'), 'success');
       } catch (err) {
-        showToast('ไม่สามารถเปลี่ยนรูปภาพได้', 'error');
+        showToast(t('toast.replaceImgErr'), 'error');
       }
     }
     inputReplaceImage.value = '';
@@ -1651,24 +1868,24 @@ function initBindings() {
     const page = getSelectedPage();
     if (!page) return;
     const count = copySelectedLayers(page.id);
-    if (count > 0) showToast(`คัดลอก ${count} Layer แล้ว (กด Ctrl+V เพื่อวาง)`);
+    if (count > 0) showToast(t('toast.copiedLayers', { n: count }));
   });
   document.getElementById('btn-layer-paste')?.addEventListener('click', () => {
     const page = getSelectedPage();
     if (!page) return;
     const pasted = pasteClipboardLayers(page.id);
-    if (pasted.length > 0) showToast(`วาง ${pasted.length} Layer เรียบร้อยแล้ว`, 'success');
+    if (pasted.length > 0) showToast(t('toast.pastedLayers', { n: pasted.length }), 'success');
   });
   document.getElementById('btn-layer-group')?.addEventListener('click', () => {
     const page = getSelectedPage();
     if (page && groupSelectedLayers(page.id)) {
-      showToast('รวมกลุ่ม Layer เรียบร้อยแล้ว', 'success');
+      showToast(t('toast.grouped'), 'success');
     }
   });
   document.getElementById('btn-layer-ungroup')?.addEventListener('click', () => {
     const page = getSelectedPage();
     if (page && ungroupLayers(page.id)) {
-      showToast('แยกกลุ่ม Layer เรียบร้อยแล้ว');
+      showToast(t('toast.ungrouped'));
     }
   });
   document.getElementById('btn-layer-up').addEventListener('click', () => {
@@ -1737,7 +1954,23 @@ function initBindings() {
     if (pdfs.length > 0) {
       await handlePdfImport(pdfs);
     }
-    for (const img of imgs) {
+
+    const jpgImgs = imgs.filter(
+      (f) => f.type === 'image/jpeg' || /\.(jpe?g)$/i.test(f.name || '')
+    );
+    const otherImgs = imgs.filter((f) => !jpgImgs.includes(f));
+    const droppedOnPagesArea = Boolean(
+      e.target?.closest?.('#sidebar-left, #page-grid-modal, #empty-stage')
+    );
+
+    if (jpgImgs.length > 0 && (state.pages.length === 0 || droppedOnPagesArea)) {
+      await handleJpgImport(jpgImgs);
+    } else {
+      for (const img of jpgImgs) {
+        await addImageFileToCurrentPage(img);
+      }
+    }
+    for (const img of otherImgs) {
       await addImageFileToCurrentPage(img);
     }
   });
@@ -1767,7 +2000,7 @@ function initBindings() {
     const count = copySelectedLayers(page.id);
     if (count > 0) {
       markClipAction();
-      showToast(`คัดลอก ${count} Layer แล้ว (กด Ctrl+V เพื่อวาง)`);
+      showToast(t('toast.copiedLayers', { n: count }));
       return true;
     }
     return false;
@@ -1782,7 +2015,7 @@ function initBindings() {
     if (count > 0 && unlockedIds.length) {
       deleteLayers(page.id, unlockedIds);
       markClipAction();
-      showToast(`ตัด ${count} Layer แล้ว (กด Ctrl+V เพื่อวาง)`);
+      showToast(t('toast.cutLayers', { n: count }));
       return true;
     }
     return false;
@@ -1794,7 +2027,7 @@ function initBindings() {
     const pasted = pasteClipboardLayers(page.id);
     if (pasted.length > 0) {
       markClipAction();
-      showToast(`วาง ${pasted.length} Layer เรียบร้อยแล้ว`, 'success');
+      showToast(t('toast.pastedLayers', { n: pasted.length }), 'success');
       return true;
     }
     return false;
@@ -1881,9 +2114,9 @@ function initBindings() {
       if (page) {
         e.preventDefault();
         if (e.shiftKey) {
-          if (ungroupLayers(page.id)) showToast('แยกกลุ่ม Layer เรียบร้อยแล้ว');
+          if (ungroupLayers(page.id)) showToast(t('toast.ungrouped'));
         } else {
-          if (groupSelectedLayers(page.id)) showToast('รวมกลุ่ม Layer เรียบร้อยแล้ว', 'success');
+          if (groupSelectedLayers(page.id)) showToast(t('toast.grouped'), 'success');
         }
       }
       return;
@@ -1895,7 +2128,7 @@ function initBindings() {
         if (selectable.length > 0) {
           e.preventDefault();
           selectMultipleLayers(selectable);
-          showToast(`เลือกทั้งหมด ${selectable.length} Layers`);
+          showToast(t('toast.selectedAllLayers', { n: selectable.length }));
         }
       }
       return;
@@ -1982,7 +2215,7 @@ function initBindings() {
         setActiveTool('line');
       } else if (code === 'KeyA') {
         ensureAtLeastOnePage();
-        setActiveTool('arrow');
+        setActiveTool(state.activeLineTool || 'curvedArrow');
       } else if (code === 'KeyH') {
         ensureAtLeastOnePage();
         setActiveTool('highlight');
@@ -2208,17 +2441,17 @@ function initContextMenu() {
 
     if (act === 'copy') {
       const n = copySelectedLayers(page.id);
-      if (n) showToast(`คัดลอก ${n} Layer แล้ว`);
+      if (n) showToast(t('toast.copiedLayers', { n }));
     } else if (act === 'cut') {
       const unlocked = getSelectedLayers().filter((l) => !l.locked).map((l) => l.id);
       const n = copySelectedLayers(page.id);
       if (n && unlocked.length) {
         deleteLayers(page.id, unlocked);
-        showToast(`ตัด ${n} Layer แล้ว`);
+        showToast(t('toast.cutLayers', { n }));
       }
     } else if (act === 'paste') {
       const p = pasteClipboardLayers(page.id);
-      if (p.length) showToast(`วาง ${p.length} Layer เรียบร้อยแล้ว`, 'success');
+      if (p.length) showToast(t('toast.pastedLayers', { n: p.length }), 'success');
     } else if (act === 'duplicate') {
       duplicateSelectedLayers(page.id);
     } else if (act === 'front') {
@@ -2230,9 +2463,9 @@ function initContextMenu() {
     } else if (act === 'down') {
       if (state.selectedLayerId) moveLayerOrder(page.id, state.selectedLayerId, 'down');
     } else if (act === 'group') {
-      if (groupSelectedLayers(page.id)) showToast('รวมกลุ่ม Layer เรียบร้อยแล้ว', 'success');
+      if (groupSelectedLayers(page.id)) showToast(t('toast.grouped'), 'success');
     } else if (act === 'ungroup') {
-      if (ungroupLayers(page.id)) showToast('แยกกลุ่ม Layer เรียบร้อยแล้ว');
+      if (ungroupLayers(page.id)) showToast(t('toast.ungrouped'));
     } else if (act === 'lock') {
       const sel = getSelectedLayers();
       const nextLock = !sel.every((l) => l.locked);
@@ -2273,12 +2506,22 @@ async function initAutosaveRecovery() {
   if (!bar) return;
 
   const meta = await getAutosaveMeta();
-  if (meta) {
-    const timeStr = new Date(meta.savedAt).toLocaleString('th-TH', {
+  const renderAutosaveMeta = () => {
+    if (!meta || !metaEl) return;
+    const locale = getLang() === 'en' ? 'en-US' : 'th-TH';
+    const timeStr = new Date(meta.savedAt).toLocaleString(locale, {
       dateStyle: 'short',
       timeStyle: 'short',
     });
-    metaEl.textContent = `${meta.pageCount} หน้า • ${meta.layerCount} Layers • บันทึกล่าสุด ${timeStr}`;
+    metaEl.textContent = t('welcome.autosaveMeta', {
+      pages: meta.pageCount,
+      layers: meta.layerCount,
+      time: timeStr,
+    });
+  };
+  if (meta) {
+    renderAutosaveMeta();
+    onLangChange(renderAutosaveMeta);
     bar.classList.remove('hidden');
   }
 
@@ -2287,16 +2530,16 @@ async function initAutosaveRecovery() {
       const count = await restoreAutosaveSnapshot();
       bar.classList.add('hidden');
       fitPageToViewport();
-      showToast(`กู้คืนงานล่าสุดเรียบร้อย (${count} หน้า)`, 'success');
+      showToast(t('toast.autosaveRestored', { n: count }), 'success');
     } catch (err) {
-      showToast(`ไม่สามารถกู้คืนงานได้: ${err.message || err}`, 'error');
+      showToast(t('toast.autosaveErr', { err: err.message || err }), 'error');
     }
   });
 
   btnClear?.addEventListener('click', async () => {
     await clearAutosaveSnapshot();
     bar.classList.add('hidden');
-    showToast('ล้างข้อมูล Auto-Save แล้ว');
+    showToast(t('toast.autosaveCleared'));
   });
 }
 
@@ -2359,7 +2602,7 @@ function initPageGridOrganizer() {
   document.getElementById('btn-grid-rotate')?.addEventListener('click', () => {
     if (state.selectedPageIds.length) {
       rotatePages(state.selectedPageIds, 90);
-      showToast(`หมุน ${state.selectedPageIds.length} หน้าที่เลือกแล้ว`);
+      showToast(t('toast.pagesRotated', { n: state.selectedPageIds.length }));
     }
   });
 
@@ -2367,7 +2610,7 @@ function initPageGridOrganizer() {
     const ids = [...state.selectedPageIds];
     if (!ids.length) return;
     ids.forEach((pid) => duplicatePage(pid));
-    showToast(`คัดลอก ${ids.length} หน้าแล้ว`);
+    showToast(t('toast.pagesDuplicated', { n: ids.length }));
   });
 
   document.getElementById('btn-grid-export-sel')?.addEventListener('click', () => {
@@ -2380,7 +2623,7 @@ function initPageGridOrganizer() {
     if (!state.selectedPageIds.length) return;
     const count = state.selectedPageIds.length;
     deletePages(state.selectedPageIds);
-    showToast(`ลบ ${count} หน้าแล้ว`);
+    showToast(t('toast.pagesDeleted', { n: count }));
     if (state.pages.length === 0) close();
   });
 
@@ -2600,7 +2843,7 @@ function initAdaptiveLayout() {
     const page = getSelectedPage();
     if (page && (state.selectedLayerIds.length || state.selectedLayerId)) {
       duplicateSelectedLayers(page.id);
-      showToast('ทำซ้ำ Layer แล้ว');
+      showToast(t('toast.duplicatedLayer'));
     }
   });
   document.getElementById('btn-touch-del')?.addEventListener('click', () => {
@@ -2827,9 +3070,17 @@ function initMobileViewportGuard() {
 /* ==================== Bootstrap ==================== */
 
 document.addEventListener('DOMContentLoaded', () => {
+  applyDomTranslations();
   subscribe((_st, reason) => {
     renderAll(reason);
     scheduleAutosave(reason);
+  });
+  onLangChange(() => {
+    notify('lang');
+    const expModal = document.getElementById('export-modal');
+    if (expModal && !expModal.classList.contains('hidden')) {
+      updateExportModalSummary();
+    }
   });
   initMacShortcutLabels();
   initBindings();

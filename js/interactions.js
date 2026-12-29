@@ -32,6 +32,7 @@ import {
   pushHistory,
   notify,
 } from './state.js';
+import { t } from './i18n.js';
 import {
   applyLayerNodeStyle,
   updateConnectorNodeSvg,
@@ -1267,7 +1268,7 @@ export function initCanvasInteractions() {
         y: Math.max(0, Math.min(pageH - h, pt.y - 16)),
         width: w,
         height: h,
-        text: 'ข้อความใหม่',
+        text: t('layers.newText'),
         fontFamily: 'Sarabun',
         fontSize: DEFAULT_FONT_SIZE,
         fontWeight: '400',
@@ -2541,7 +2542,7 @@ function handleFreehandDrawGesture(startEvt, stageEl, previewSvg, page, { isHigh
         {
           type: 'draw',
           isHighlighter,
-          name: isHighlighter ? 'ไฮไลต์ (ปากกา)' : 'ปากกา / วาดเส้น',
+          name: isHighlighter ? t('layers.hlPenName') : t('layers.penName'),
           stroke: strokeColor,
           strokeWidth,
           opacity: strokeOpacity,

@@ -47,6 +47,9 @@ VALID_DASHES = {"solid", "dashed", "dotted"}
 VALID_ALIGNS = {"left", "center", "right"}
 VALID_VALIGNS = {"top", "middle", "bottom"}
 SUPPORTED_FONTS = {"Sarabun", "Noto Sans Thai", "Kanit", "Prompt", "Inter", "Georgia"}
+LINKABLE_TYPES = SHAPE_TYPES | {"text", "image"}
+UNSAFE_LINK_SCHEME_RE = re.compile(r"^\s*(javascript|data|vbscript):", re.IGNORECASE)
+SAFE_LINK_SCHEME_RE = re.compile(r"^\s*(https?:|mailto:|tel:)", re.IGNORECASE)
 
 
 def is_num(val: Any) -> bool:
@@ -432,6 +435,26 @@ def validate_and_fix(data: Any, fix: bool = False) -> Tuple[List[str], List[str]
                 warnings.append(
                     f"{l_label} bounds ({lx:.1f},{ly:.1f} {lw:.1f}x{lh:.1f}) extend beyond page ({page_w:.1f}x{page_h:.1f})."
                 )
+
+            # Optional hyperlink URL validation (text, image, and shape layers)
+            raw_link = layer.get("link")
+            if raw_link is not None and raw_link != "":
+                if not isinstance(raw_link, str):
+                    errors.append(f'{l_label} "link" must be a string URL.')
+                elif ltype not in LINKABLE_TYPES:
+                    warnings.append(f'{l_label} sets "link" on non-linkable type "{ltype}" (supported on text, image, and shapes).')
+                elif UNSAFE_LINK_SCHEME_RE.match(raw_link):
+                    errors.append(f'{l_label} "link" uses disallowed URL scheme.')
+                elif not SAFE_LINK_SCHEME_RE.match(raw_link):
+                    if fix:
+                        cleaned = raw_link.strip()
+                        if "@" in cleaned and " " not in cleaned and "/" not in cleaned:
+                            layer["link"] = f"mailto:{cleaned}"
+                        else:
+                            layer["link"] = f"https://{cleaned}"
+                        modified = True
+                    else:
+                        warnings.append(f'{l_label} "link" ("{raw_link}") should include https://, http://, mailto:, or tel: scheme.')
 
             if ltype == "text":
                 if not isinstance(layer.get("text"), str):
